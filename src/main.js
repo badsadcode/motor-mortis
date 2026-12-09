@@ -3,6 +3,7 @@
 import { VIEW_W, VIEW_H, PHYSICS_HZ, TEAMS, GRID_SIZE, MOURNING_TEAM } from './config.js';
 import { CARS, CAR_BY_ID } from './cars.js';
 import { loadImage, loadJSON, recolour, silhouette } from './assets.js';
+import { loadPickupArt } from './weapons.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
 import { Race } from './race.js';
@@ -56,6 +57,7 @@ async function boot() {
       fx: { explosion, smoke, sparks },
       props: { traffic_cone: cone, tire_stack: tyres },
     };
+    await loadPickupArt(loadImage);                      // never throws: missing files keep placeholders
     game.skinCache = new Map();
     game.track = await loadTrack(TRACK_IDS[0]);
     loading.remove();

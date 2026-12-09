@@ -215,6 +215,12 @@ export class Arsenal {
     for (const sl of this.slicks) {
       if (!vis(sl)) continue;
       const fade = Math.min(1, (A.life - sl.age) / 3);
+      if (ART.oil_slick) {
+        ctx.globalAlpha = fade;
+        ctx.drawImage(ART.oil_slick, Math.round(sl.x - cx) - 16, Math.round(sl.y - cy) - 12);
+        ctx.globalAlpha = 1;
+        continue;
+      }
       ctx.globalAlpha = 0.85 * fade;
       ctx.fillStyle = '#0b0a10';
       ctx.beginPath(); ctx.ellipse(Math.round(sl.x - cx), Math.round(sl.y - cy), A.radius, A.radius * 0.75, 0.6, 0, Math.PI * 2); ctx.fill();
@@ -227,10 +233,11 @@ export class Arsenal {
     for (const mn of this.mines) {
       if (!vis(mn)) continue;
       const x = Math.round(mn.x - cx), y = Math.round(mn.y - cy);
+      const lampOn = mn.age > ARMS.mines.arm && Math.floor(clock * 4 + mn.x) % 2;
+      if (ART.mine) { ctx.drawImage(ART.mine, lampOn ? 8 : 0, 0, 8, 8, x - 4, y - 4, 8, 8); continue; }
       ctx.fillStyle = '#0b0a10'; ctx.fillRect(x - 3, y - 2, 6, 4); ctx.fillRect(x - 2, y - 3, 4, 6);
       ctx.fillStyle = '#544f5f'; ctx.fillRect(x - 2, y - 2, 4, 4);
-      const armed = mn.age > ARMS.mines.arm;
-      ctx.fillStyle = armed && Math.floor(clock * 4 + mn.x) % 2 ? '#ff3b30' : '#7e2a22';
+      ctx.fillStyle = lampOn ? '#ff3b30' : '#7e2a22';
       ctx.fillRect(x - 1, y - 1, 2, 2);
     }
     for (const p of this.pickups) {
@@ -238,8 +245,15 @@ export class Arsenal {
       const bob = Math.round(Math.sin(clock * 3 + p.phase) * 1.5);
       const x = Math.round(p.x - cx) - 6, y = Math.round(p.y - cy) - 6;
       ctx.globalAlpha = 0.35; ctx.fillStyle = '#0b0a10'; ctx.fillRect(x + 1, y + 3, 12, 11); ctx.globalAlpha = 1;
-      ctx.drawImage(CRATE, x, y + bob);
-      if (Math.floor(clock * 2 + p.phase) % 3 === 0) { ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 2, y + 2 + bob, 2, 1); }
+      if (ART.crate) {
+        // idle, with Sparky's glint running across the lid every couple of seconds
+        const g = (clock + p.phase) % 2.4;
+        const frame = g < 0.3 ? 1 + Math.floor(g / 0.1) : 0;
+        ctx.drawImage(ART.crate, frame * 12, 0, 12, 12, x, y + bob, 12, 12);
+      } else {
+        ctx.drawImage(CRATE, x, y + bob);
+        if (Math.floor(clock * 2 + p.phase) % 3 === 0) { ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 2, y + 2 + bob, 2, 1); }
+      }
     }
   }
 
@@ -247,6 +261,13 @@ export class Arsenal {
   drawOver(ctx, cx, cy, clock, cars) {
     for (const m of this.missiles) {
       const x = m.x - cx, y = m.y - cy;
+      const img = m.kind === 'homing' ? ART.wreath_seeker : ART.rocket;
+      if (img) {                                                           // sprites face up, angle 0 faces right
+        ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.rotate(m.angle + Math.PI / 2);
+        ctx.drawImage(img, (Math.floor(clock * 20) % 2) * 8, 0, 8, 8, -4, -4, 8, 8);
+        ctx.restore();
+        continue;
+      }
       ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.rotate(m.angle);
       ctx.fillStyle = Math.floor(clock * 30) % 2 ? '#f8d381' : '#e78053';
       ctx.fillRect(-10, -1, 4, 2);                                         // flame
@@ -372,7 +393,24 @@ export function aiWantsSpecial(car, race, dt, want) {
   }
 }
 
-// ------------------------------------------------------------------ art (drawn in code until Sparky makes real sprites)
+// ------------------------------------------------------------------ art
+
+/** Sparky's sprites from assets/pickups/ (see docs/PICKUP_SPEC.md). Missing ones keep a placeholder. */
+const ART = {};
+const ART_FILES = ['crate', 'icons', 'rocket', 'wreath_seeker', 'mine', 'oil_slick'];
+
+export async function loadPickupArt(loadImage) {
+  const imgs = await Promise.all(ART_FILES.map(n => loadImage(`assets/pickups/${n}.png`).catch(() => null)));
+  ART_FILES.forEach((n, i) => { if (imgs[i]) ART[n] = imgs[i]; else console.warn(`pickup art missing: ${n}.png (using placeholder)`); });
+  // icons.png: 16x16 cells in ITEM_TYPES order (rockets, homing, mines, oil, nitro, shield, repair)
+  if (ART.icons) ITEM_TYPES.forEach((type, i) => {
+    const c = makeCanvas(16, 16);
+    c.getContext('2d').drawImage(ART.icons, i * 16, 0, 16, 16, 0, 0, 16, 16);
+    ICONS[type] = c;
+  });
+}
+
+// Placeholders, drawn in code: used for any sprite that didn't load.
 
 const PAL = { K: '#0b0a10', L: '#e78053', O: '#b8593e', D: '#7a3b2b', Y: '#f8d381' };
 const CRATE = pixelArt([

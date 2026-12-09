@@ -131,6 +131,20 @@ Priority **P0** = needed for the first playable prototype. **P1** = soon after. 
 | P2 | `ambulance_chaser` | **Ambulance Chaser** | Heavy | A tall, boxy van with a light bar on the roof and a ladder on the side. (Please **no red cross**; it's a protected emblem. Use a generic stripe or a funny logo instead.) |
 | P2 | `ice_cream_terror` | **Mr. Frosty** | Heavy | An ice-cream van with a giant cone on the roof and serving hatch on the side. Unsettling energy. |
 
+### Wave 2: "The Misfits" (delivered)
+
+| ID | Name | Class | Notes |
+|---|---|---|---|
+| `hot_rod` | **Grave Rod** | Standard | Exposed engine, fat rear wheels |
+| `campfire_camper` | **Campfire Camper** | Standard | Uses only 2 of the 3 livery shades (that's fine) |
+| `bone_buggy` | **Bone Buggy** | Compact | Open-wheel dune buggy |
+| `tow_truck` | **Tow & Behold** | Heavy | The crane arm sticks out to one side; collision uses the body only |
+| `phantom` | **Phantom** | Heavy | Pointed, sleek, ghostly |
+| `surf_wagon` | **Undertow Wagon** | Heavy | Woody wagon with a surfboard on the roof |
+
+Props (`assets/sprites/props/`): `traffic_cone` 8×8, `tire_stack` 12×12, `repair_toolbox` 16×16.
+Effects (`assets/sprites/fx/`): `fx_explosion` 6×32², `fx_smoke` 4×16², `fx_sparks` 3×8².
+
 With livery recolouring, the 3 P0 cars already give us a full grid of differently coloured rivals.
 
 ---

@@ -1,10 +1,11 @@
-// The race: owns every car, wreck, prop and bullet, runs one physics step at a time,
+// The race: owns every car, wreck, prop and bullet (special weapons live in its Arsenal), runs one physics step at a time,
 // and keeps score (laps, positions, wrecks caused).
 
 import { RACE, WEAPON, PHYS } from './config.js';
 import { Wreck, Prop, collide } from './bodies.js';
 import { FX } from './fx.js';
 import { AIDriver, ProcessionDriver } from './ai.js';
+import { Arsenal } from './weapons.js';
 
 export class Race {
   /**
@@ -25,6 +26,7 @@ export class Race {
     this.bullets = [];
     this.fx = new FX(track, sprites.fx);
     this.props = track.data.props.map(p => new Prop(p.type, p.x, p.y, sprites.props[p.type]));
+    this.arsenal = new Arsenal(track);
     this.time = 0;            // race clock (starts at GO)
     this.clock = 0;           // total sim time
     this.countdown = RACE.countdown;
@@ -116,7 +118,7 @@ export class Race {
     }
     this.time += dt;
 
-    const world = { obstacles: this.obstacles, cars: this.allCars, requestReset: c => this.resetToTrack(c) };
+    const world = { obstacles: this.obstacles, cars: this.allCars, race: this, requestReset: c => this.resetToTrack(c) };
     for (const d of this.drivers) d.think(dt, world);
 
     for (const car of this.allCars) {
@@ -129,6 +131,9 @@ export class Race {
       car.update(dt, this.track, this.fx, this.time);
       // Safety net: pedal down but going nowhere for a while -> put the car back on the road.
       if (car.jammed > RACE.jamResetAfter) { car.resetCooldown = 0; this.resetToTrack(car); }
+      if (car.input.special && !car.specialWas) this.arsenal.use(car, this);   // on press, not hold
+      car.specialWas = !!car.input.special;
+      if (car.shieldHit) { car.shieldHit = false; if (this.clock > (car.shieldPingAt || 0)) { car.shieldPingAt = this.clock + 0.12; this.sound('shieldhit', car.x, car.y); } }
       const b = car.tryFire();
       if (b) { this.bullets.push(b); this.fx.muzzle(b.x, b.y); this.sound('shoot', b.x, b.y); }
       for (const e of car.events) {
@@ -140,7 +145,9 @@ export class Race {
 
     this._collisions();
     for (const p of this.props) p.update(dt, this.track);
+    for (const w of this.wrecks) w.update(dt, this.track);
     this._bullets(dt);
+    this.arsenal.update(dt, this);
     this._deaths();
     this._progress(dt);
 
@@ -155,8 +162,8 @@ export class Race {
 
   _collisions() {
     const live = this.allCars.filter(c => !c.dead);
-    const movers = [...live, ...this.props];
-    const all = [...movers, ...this.wrecks];
+    const movers = [...live, ...this.props, ...this.wrecks];   // wrecks move too (heavily)
+    const all = movers;
     for (let i = 0; i < movers.length; i++) {
       const a = movers[i];
       for (let j = i + 1; j < all.length; j++) {
@@ -241,17 +248,30 @@ export class Race {
       if (killer === this.player) { this.message(car.driver === 'npc' ? 'WRECKED A MOURNER! (shame)' : `WRECKED ${car.name.toUpperCase()}!`); this.sound('kill'); }
       else if (car === this.player) { this.message(killer ? `${killer.name} got you` : 'You wrecked yourself', 2.2); this.sound('wrecked'); }
 
-      // Explosions shove and hurt anything nearby: chain reactions welcome.
-      for (const o of [...this.allCars, ...this.props]) {
-        if (o === car || o.dead) continue;
-        const dx = o.x - car.x, dy = o.y - car.y, d = Math.hypot(dx, dy);
-        if (d > RACE.explosionRadius || d < 0.01) continue;
-        const k = 1 - d / RACE.explosionRadius;
-        const push = RACE.explosionPush * k / (o.mass || 1);
-        o.vx += dx / d * push; o.vy += dy / d * push;
-        if (o.def) o.damage(RACE.explosionDamage * k, killer || car, this.time);
-      }
+      // Exploding cars shove and hurt anything nearby: chain reactions welcome.
+      car.special = null; car.roulette = 0; car.shield = 0;
+      this.blast(car.x, car.y, { radius: RACE.explosionRadius, damage: RACE.explosionDamage, push: RACE.explosionPush,
+        source: killer || car, exclude: car, quiet: true });
     }
+  }
+
+  /**
+   * An explosion at (x, y): pushes and damages cars and props by distance, sets off mines.
+   * Used by wrecking cars, rockets, the Wreath Seeker and mines. `source` gets kill credit.
+   */
+  blast(x, y, { radius, damage, push, source = null, exclude = null, quiet = false }) {
+    if (!quiet) { this.fx.explosion(x, y); this.sound('blast', x, y); }
+    for (const o of [...this.allCars, ...this.props, ...this.wrecks]) {   // blasts shove wrecks aside too
+      if (o === exclude || o.dead) continue;
+      const dx = o.x - x, dy = o.y - y, d = Math.hypot(dx, dy);
+      if (d > radius) continue;
+      const k = 1 - d / radius;
+      const ux = d > 0.01 ? dx / d : Math.cos(o.angle || 0), uy = d > 0.01 ? dy / d : Math.sin(o.angle || 0);
+      const p = push * k / (o.mass || 1);
+      o.vx += ux * p; o.vy += uy * p;
+      if (o.def) o.damage(damage * (0.35 + 0.65 * k), source, this.time);
+    }
+    this.arsenal.chain(x, y, radius, source);
   }
 
   /**

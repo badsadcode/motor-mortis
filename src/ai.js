@@ -1,5 +1,8 @@
 // AI driver: follows the racing line with its own lane offset, slows for corners,
-// swerves around wrecks and cars, shoots at whoever is in front, and un-sticks itself.
+// swerves around wrecks and cars, shoots at whoever is in front, grabs weapon crates,
+// uses its specials (rules in weapons.js), and un-sticks itself.
+
+import { aiWantsSpecial } from './weapons.js';
 
 export class AIDriver {
   constructor(car, track, { skill = 1, aggression = 0.6 } = {}) {
@@ -44,6 +47,15 @@ export class AIDriver {
         if (Math.abs(side) < car.halfW + c.r + 4) avoid += (side > 0 ? -1 : 1) * (1 - ahead / range);
       }
     }
+    // Empty item slot? Drift towards a crate coming up (obstacle avoidance still wins).
+    if (!car.special && car.roulette <= 0 && world.race) {
+      const L = track.length;
+      for (const pk of world.race.arsenal.pickups) {
+        if (pk.respawn > 0) continue;
+        const ahead = ((pk.s - car.lineS) % L + L) % L;
+        if (ahead > 30 && ahead < 170) { this.laneTarget = pk.lane; break; }
+      }
+    }
     if (avoid !== 0) this.laneTarget = Math.max(-22, Math.min(22, this.laneTarget + Math.sign(avoid) * 90 * dt));
     this.lane += (this.laneTarget - this.lane) * Math.min(1, dt * 3);
 
@@ -80,6 +92,10 @@ export class AIDriver {
     }
     if ((this.stuckCount || 0) >= 4) { this.stuckCount = 0; world.requestReset(car); }
     this._watchdog(dt, world);
+
+    // --- specials: one press when the moment is right ---
+    inp.special = !!world.race && aiWantsSpecial(car, world.race, dt, this.aggression);
+    if (inp.special) car.heldFor = 0;
 
     // --- shooting: anything alive in a narrow cone in front ---
     inp.fire = false;

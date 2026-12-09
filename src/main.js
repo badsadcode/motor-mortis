@@ -176,7 +176,7 @@ function tick(dt) {
   } else if (wasPressed('Escape')) { game.state = 'paused'; return; }
 
   const p = race.player;
-  p.input = p.finished ? { throttle: 0, brake: 0.3, steer: 0, handbrake: false, fire: false } : readDriving();
+  p.input = p.finished ? { throttle: 0, brake: 0.3, steer: 0, handbrake: false, fire: false, special: false } : readDriving();
   if (wasPressed('KeyR') && race.state === 'racing') race.resetToTrack(p);
   race.step(dt);
   r.follow(p, game.track, dt);
@@ -246,9 +246,9 @@ function drawTitle() {
   const help = [
     '←/→ car    ↑/↓ track    ENTER start    (click here first if keys do nothing)',
     '',
-    'DRIVE  arrows / WASD     DRIFT  space',
-    `SHOOT  J / Z / ctrl   RESET  R   PAUSE  P   SOUND  M (${game.sound.muted ? 'off' : 'on'})`,
-    'Wrecks stay on the track. Use that.',
+    'DRIVE  arrows / WASD     DRIFT  space     SHOOT  J / Z / ctrl',
+    `WEAPON  X / K / shift   RESET  R   PAUSE  P   SOUND  M (${game.sound.muted ? 'off' : 'on'})`,
+    'Smash crates for weapons. Wrecks stay on the track. Use that.',
   ];
   help.forEach((line, i) => r.text(line, VIEW_W / 2, 186 + i * 12, { size: 7, align: 'center', colour: i === 4 ? '#e78053' : '#e6dec9' }));
 }

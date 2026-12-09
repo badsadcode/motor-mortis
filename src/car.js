@@ -5,7 +5,7 @@
 // Throttle and drag act on the forward part; grip bleeds away the sideways part.
 // Low grip (handbrake, oil, grass) means the sideways part survives longer, and that's a drift.
 
-import { S, SURFACES, PHYS, WEAPON, RACE } from './config.js';
+import { S, SURFACES, PHYS, WEAPON, RACE, ARMS } from './config.js';
 
 let nextId = 1;
 
@@ -52,6 +52,14 @@ export class Car {
     this.resetCooldown = 0;
     this.wallContact = 0;      // >0 shortly after touching a wall: allows scrub-steering out
     this.jammed = 0;           // seconds of pedal-down without actually moving (stuck detector)
+    // special weapons (see weapons.js): the item slot and timed effects
+    this.special = null;       // { type, ammo } or null
+    this.roulette = 0;         // >0 while the item slot is still spinning
+    this.specialCd = 0;
+    this.nitro = 0;            // s of nitro left
+    this.shield = 0;           // s of shield left
+    this.spin = 0;             // s of oil-slick spin left
+    this.spinRate = 0;
   }
 
   get speed() { return Math.hypot(this.vx, this.vy); }
@@ -149,6 +157,7 @@ export class Car {
 
   damage(amount, source, time) {
     if (this.dead || this.protect > 0 || amount <= 0) return;
+    if (this.shield > 0) { this.shieldHit = true; return; }      // the bubble eats it
     this.health -= amount;
     if (source && source !== this) { this.lastHitBy = source; this.lastHitTime = time; }
   }
@@ -161,6 +170,8 @@ export class Car {
     this.resetCooldown = Math.max(0, this.resetCooldown - dt);
     this.heat = Math.max(0, this.heat - WEAPON.coolPerSec * dt);
     this.wallContact = Math.max(0, this.wallContact - dt);
+    this.nitro = Math.max(0, this.nitro - dt);
+    this.shield = Math.max(0, this.shield - dt);
     if (this.overheated && this.heat < WEAPON.overheatLock) this.overheated = false;
 
     const def = this.def;
@@ -168,13 +179,15 @@ export class Car {
     this.surface = track.surfaceAt(this.x, this.y);
     const surf = SURFACES[this.surface];
 
-    if (surf.deadly) { this.protect = 0; this.damage(9999, this.lastHitBy, time); return; }
+    if (surf.deadly) { this.protect = 0; this.shield = 0; this.damage(9999, this.lastHitBy, time); return; }
     if (surf.repairPerSec) this.health = Math.min(this.maxHealth, this.health + surf.repairPerSec * dt);
 
     // Heavily damaged cars handle worse: the car is falling apart.
     const wrecked = this.health / this.maxHealth <= 0.33;
-    const maxSpeed = def.maxSpeed * surf.speed * (wrecked ? 0.9 : 1);
+    const nitroOn = this.nitro > 0;
+    const maxSpeed = def.maxSpeed * surf.speed * (wrecked ? 0.9 : 1) * (nitroOn ? ARMS.nitro.speed : 1);
     let grip = def.grip * surf.grip * (wrecked ? 0.85 : 1);
+    if (this.spin > 0) grip *= 0.12;                               // on oil: the tyres have given up
     if (inp.handbrake) grip *= PHYS.handbrakeGrip;
 
     const f = this.fwd, r = this.right;
@@ -191,6 +204,7 @@ export class Car {
     // --- forward ---
     const drag = def.accel / maxSpeed;          // makes maxSpeed the natural top speed
     if (inp.throttle > 0) vf += def.accel * inp.throttle * dt;
+    if (nitroOn) vf += def.accel * (ARMS.nitro.accel - 1) * dt;   // nitro pushes even off the throttle
     if (inp.brake > 0) {
       if (vf > 5) vf = Math.max(0, vf - PHYS.brakeDecel * inp.brake * dt);
       else vf -= def.accel * PHYS.reverseFactor * inp.brake * dt;
@@ -215,6 +229,10 @@ export class Car {
     const dir = Math.abs(vf) > 5 ? Math.sign(vf) : (inp.brake > inp.throttle ? -1 : 1);
     let turn = def.turn * inp.steer * speedForTurn * highSpeedDamp * dir;
     if (inp.handbrake) turn *= PHYS.handbrakeTurn;
+    if (this.spin > 0) {                                          // oil slick: spinning out, steering barely helps
+      this.spin -= dt;
+      turn = turn * 0.3 + this.spinRate * Math.min(1, this.spin * 2);
+    }
     this._rotate(this.angle + turn * dt, track);
 
     this._move(dt, track, fx, time);
@@ -233,6 +251,7 @@ export class Car {
       fx.skid(this.x + bx * c + by * s, this.y + bx * s - by * c);
     }
     if (surf.dust && sp > 50 && Math.random() < dt * sp * 0.12) fx.dust(this.x, this.y, surf.dust);
+    if (nitroOn && Math.random() < dt * 60) fx.add({ kind: 'pixel', x: this.x - f.x * (this.halfL + 2) + (Math.random() - 0.5) * 4, y: this.y - f.y * (this.halfL + 2) + (Math.random() - 0.5) * 4, vx: -f.x * 60, vy: -f.y * 60, life: 0.2, colour: Math.random() < 0.5 ? '#f8d381' : '#9fd3e6', size: 2 });
     if (wrecked && Math.random() < dt * 6) fx.smoke(this.x - f.x * this.halfL * 0.5, this.y - f.y * this.halfL * 0.5);
   }
 
@@ -299,6 +318,7 @@ export class Car {
 
   placeAt(x, y, angle) {
     this.x = x; this.y = y; this.angle = angle; this.jammed = 0; this.jamAnchor = null;
+    this.spin = 0; this.nitro = 0;
     this.vx = 0; this.vy = 0;
   }
 

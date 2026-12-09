@@ -1,22 +1,49 @@
 // Things cars bump into that aren't walls: other cars, wrecks (permanent!) and props.
-// Everything is approximated with circles. Wrecks never move; props get knocked around.
+// Everything is approximated with circles. Wrecks are heavy and drag along the ground;
+// props get knocked around.
 
 import { PHYS } from './config.js';
 
-/** A dead car left on the track for the rest of the race. */
+/**
+ * A dead car left on the track for the rest of the race. Heavy (3x the car) and very
+ * draggy, but it can be shoved or blasted aside: a pile-up slows you down, it never
+ * walls the road off for good.
+ */
 export class Wreck {
   constructor(car) {
     this.x = car.x; this.y = car.y; this.angle = car.angle;
     this.skin = car.skin;
     this.halfW = car.halfW; this.halfL = car.halfL;
-    this.static = true;
+    this.static = false;
+    this.mass = (car.mass || 1) * 3;
     this.vx = 0; this.vy = 0;
     this.smokeTimer = 6 + Math.random() * 4;   // burns for a while, then just sits there
-    this._circles = car.circles().map(c => ({ ...c }));
+    this._local = car.circles().map(c => ({ dx: c.x - car.x, dy: c.y - car.y, r: c.r, front: c.front }));
+    this._circles = this._local.map(c => ({ x: this.x + c.dx, y: this.y + c.dy, r: c.r, front: c.front }));
   }
-  circles() { return this._circles; }
+  circles() {
+    for (let i = 0; i < this._local.length; i++) { this._circles[i].x = this.x + this._local[i].dx; this._circles[i].y = this.y + this._local[i].dy; }
+    return this._circles;
+  }
   contains(px, py) {
-    return this._circles.some(c => (px - c.x) ** 2 + (py - c.y) ** 2 <= c.r * c.r);
+    return this.circles().some(c => (px - c.x) ** 2 + (py - c.y) ** 2 <= c.r * c.r);
+  }
+  /** Would the wreck's body overlap a wall at (x, y)? (Same signature as Car's, for pushBody.) */
+  _wallProbe(track, x, y) {
+    for (const c of this._local) {
+      const cx = x + c.dx, cy = y + c.dy, r = c.r - 1;
+      if (track.isWall(cx, cy) || track.isWall(cx + r, cy) || track.isWall(cx - r, cy) || track.isWall(cx, cy + r) || track.isWall(cx, cy - r)) return true;
+    }
+    return false;
+  }
+  update(dt, track) {
+    if (this.vx === 0 && this.vy === 0) return;
+    const k = Math.exp(-6 * dt);                // scraping along on its rims
+    this.vx *= k; this.vy *= k;
+    if (this.vx * this.vx + this.vy * this.vy < 4) { this.vx = 0; this.vy = 0; return; }
+    const nx = this.x + this.vx * dt, ny = this.y + this.vy * dt;
+    if (this._wallProbe(track, nx, ny)) { this.vx *= -0.3; this.vy *= -0.3; }
+    else { this.x = nx; this.y = ny; }
   }
 }
 
@@ -92,7 +119,7 @@ function pushBody(body, dx, dy, track) {
   if (body.static || (dx === 0 && dy === 0)) return;
   const ox = body.x, oy = body.y;
   body.x += dx; body.y += dy;
-  // Cars know how to check their whole outline; props just check their centre.
+  // Cars and wrecks check their whole outline; props just check their centre.
   const blocked = body._wallProbe ? body._wallProbe(track, body.x, body.y, body.angle) : track.isWall(body.x, body.y);
   if (blocked) { body.x = ox; body.y = oy; }
 }

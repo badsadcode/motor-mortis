@@ -2,8 +2,9 @@
 // whole number onto the visible canvas (crisp pixels). The HUD is drawn afterwards at full
 // resolution so text stays sharp.
 
-import { VIEW_W, VIEW_H, WEAPON, RACE } from './config.js';
+import { VIEW_W, VIEW_H, WEAPON, RACE, ARMS } from './config.js';
 import { makeCanvas } from './assets.js';
+import { ICONS, ITEM_TYPES } from './weapons.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -47,6 +48,7 @@ export class Renderer {
     // shadows first, then bodies, so a car never gets another car's shadow on top of it
     const wrecks = race.wrecks.filter(visible);
     const cars = race.allCars.filter(c => !c.dead && visible(c));
+    race.arsenal.drawUnder(ctx, cx, cy, race.clock);
     for (const w of wrecks) this._sprite(ctx, w.skin.shadow, 3, w, cx - 2, cy - 2, 0.35);
     for (const p of race.props) if (visible(p)) this._prop(ctx, p, cx - 1, cy - 1, true);
     for (const c of cars) this._sprite(ctx, c.skin.shadow, c.damageFrame, c, cx - 2, cy - 2, 0.35);
@@ -59,6 +61,7 @@ export class Renderer {
 
     ctx.fillStyle = '#f8d381';
     for (const b of race.bullets) ctx.fillRect(Math.round(b.x - cx), Math.round(b.y - cy), 2, 2);
+    race.arsenal.drawOver(ctx, cx, cy, race.clock, cars);
     race.fx.draw(ctx, cx, cy);
     ctx.drawImage(track.over, cx, cy, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H);
 
@@ -148,6 +151,21 @@ export class Renderer {
     this.box(24, VIEW_H - 12, 80, 4, '#302c37');
     this.box(24, VIEW_H - 12, 80 * p.heat, 4, p.overheated ? '#b8593e' : '#aca9b5');
 
+    // bottom-left, next to HP: the item slot (spins while the roulette runs)
+    this.box(112, VIEW_H - 24, 86, 20);
+    let item = p.special?.type;
+    if (p.roulette > 0) item = ITEM_TYPES[Math.floor(race.clock * 14) % ITEM_TYPES.length];
+    if (item) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(ICONS[item], 114 * s, (VIEW_H - 22) * s, 16 * s, 16 * s);
+      if (p.roulette <= 0) {
+        this.text(ARMS[item].name, 133, VIEW_H - 22, { size: 6, colour: '#f8d381' });
+        this.text(p.special.ammo > 1 ? `x${p.special.ammo}   [X]` : '[X]', 133, VIEW_H - 13, { size: 6, colour: '#aca9b5' });
+      }
+    } else this.text('no weapon', 133, VIEW_H - 17, { size: 6, colour: '#544f5f' });
+    if (p.nitro > 0) this.box(112, VIEW_H - 5, 86 * p.nitro / ARMS.nitro.time, 1, '#9fd3e6');
+    if (p.shield > 0) this.box(112, VIEW_H - 5, 86 * p.shield / ARMS.shield.time, 1, '#e6dec9');
+
     // top-right: minimap
     const mm = race.track.minimap;
     const mw = mm.canvas.width, mh = mm.canvas.height;
@@ -178,6 +196,9 @@ export class Renderer {
       else if (p.offTrack) { this.text('BACK TO THE TRACK!', VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#e78053' }); msgY += 16; this.text('(R to reset)', VIEW_W / 2, msgY, { size: 7, align: 'center' }); msgY += 12; }
       else if (p.jammed > RACE.jamHintAfter) { this.text('STUCK?', VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#e78053' }); msgY += 16; this.text(`R to reset (auto in ${Math.max(0, RACE.jamResetAfter - p.jammed).toFixed(0)})`, VIEW_W / 2, msgY, { size: 7, align: 'center' }); msgY += 12; }
       else if (p.wrongWayTimer > 0.8) { this.text('WRONG WAY', VIEW_W / 2, msgY, { size: 14, align: 'center', colour: '#e78053' }); msgY += 18; }
+    }
+    if (!p.dead && race.arsenal.missiles.some(m => m.target === p) && Math.floor(race.clock * 6) % 2) {
+      this.text('! INCOMING !', VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#ff3b30' }); msgY += 16;
     }
     for (const e of race.events) {
       this.text(e.text, VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#f8d381' });

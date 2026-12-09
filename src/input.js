@@ -26,8 +26,10 @@ export function readDriving() {
     steer: (k('ArrowRight') || k('KeyD') ? 1 : 0) - (k('ArrowLeft') || k('KeyA') ? 1 : 0),
     handbrake: k('Space'),
     fire: k('KeyJ') || k('KeyZ') || k('ControlLeft'),
+    // held, or tapped since the last frame (a quick tap must never get lost)
+    special: k('KeyX') || k('KeyK') || k('ShiftLeft') || k('ShiftRight') || wasPressed('KeyX', 'KeyK', 'ShiftLeft', 'ShiftRight'),
   };
-  // Gamepad: left stick steers, RT/LT throttle/brake, A handbrake, X or RB fire.
+  // Gamepad: left stick steers, RT/LT throttle/brake, A handbrake, X or RB fire, B or LB special.
   const pad = navigator.getGamepads?.().find(p => p);
   if (pad) {
     const ax = pad.axes[0] || 0;
@@ -36,6 +38,7 @@ export function readDriving() {
     input.brake = Math.max(input.brake, pad.buttons[6]?.value || 0);
     input.handbrake ||= !!pad.buttons[0]?.pressed;
     input.fire ||= !!(pad.buttons[2]?.pressed || pad.buttons[5]?.pressed);
+    input.special ||= !!(pad.buttons[1]?.pressed || pad.buttons[4]?.pressed);
   }
   return input;
 }

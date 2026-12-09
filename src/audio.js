@@ -239,6 +239,62 @@ export class Sound {
     this._noiseHit(out, { type: 'bandpass', freq: 600, toFreq: 3000, q: 1.5, peak: 0.35, decay: 0.4 });
   }
 
+  // ---- pickups and special weapons
+  sfx_pickup(vol, pan) {     // crate smashed: crunch + sparkle
+    const out = this._out(vol * 0.8, pan);
+    this._noiseHit(out, { type: 'bandpass', freq: 900, q: 1.2, peak: 0.45, decay: 0.12 });
+    this._tone(out, { type: 'square', freq: 660, peak: 0.09, decay: 0.06, at: 0.03 });
+    this._tone(out, { type: 'square', freq: 990, peak: 0.08, decay: 0.08, at: 0.08 });
+  }
+  sfx_ready() {              // the item roulette landed
+    const out = this._out(1, 0);
+    [784, 1047].forEach((f, i) => this._tone(out, { type: 'triangle', freq: f, peak: 0.16, decay: 0.12, at: i * 0.07 }));
+  }
+  sfx_rocket(vol, pan) {
+    const out = this._out(vol, pan);
+    this._noiseHit(out, { type: 'bandpass', freq: 2500, toFreq: 500, q: 1.4, peak: 0.55, decay: 0.45 });
+    this._tone(out, { type: 'sawtooth', freq: 160, toFreq: 70, peak: 0.12, decay: 0.3 });
+  }
+  sfx_missile(vol, pan) {    // the Wreath Seeker: a mournful rising wail
+    const out = this._out(vol, pan);
+    this._tone(out, { type: 'triangle', freq: 300, toFreq: 1200, peak: 0.2, attack: 0.05, decay: 0.7 });
+    this._noiseHit(out, { type: 'bandpass', freq: 1800, toFreq: 700, q: 1.5, peak: 0.35, decay: 0.6 });
+  }
+  sfx_lockon() { this._tone(this._out(1, 0), { type: 'square', freq: 1320, peak: 0.12, decay: 0.05 }); }
+  sfx_blast(vol, pan) {      // rocket / mine explosion: a bit smaller than a car going up
+    const out = this._out(vol * 0.85, pan);
+    this._noiseHit(out, { freq: 3000, toFreq: 150, peak: 0.8, decay: 0.75 });
+    this._tone(out, { freq: 90, toFreq: 30, peak: 0.7, attack: 0.01, decay: 0.45 });
+  }
+  sfx_mine(vol, pan) {       // clunk on the tarmac, then an arming chirp
+    const out = this._out(vol, pan);
+    this._noiseHit(out, { type: 'lowpass', freq: 600, peak: 0.5, decay: 0.08 });
+    this._tone(out, { type: 'square', freq: 1800, peak: 0.06, decay: 0.04, at: 0.5 });
+  }
+  sfx_oil(vol, pan) {        // glorp
+    const out = this._out(vol, pan);
+    this._tone(out, { type: 'sine', freq: 220, toFreq: 60, peak: 0.4, decay: 0.25 });
+    this._noiseHit(out, { type: 'lowpass', freq: 500, peak: 0.3, decay: 0.2 });
+  }
+  sfx_spin(vol, pan) {       // someone hit the oil
+    const out = this._out(vol * 0.7, pan);
+    this._noiseHit(out, { type: 'bandpass', freq: 1500, toFreq: 900, q: 6, peak: 0.4, decay: 0.7 });
+  }
+  sfx_nitro(vol, pan) {
+    const out = this._out(vol * 0.7, pan);
+    this._tone(out, { type: 'sawtooth', freq: 120, toFreq: 700, peak: 0.22, attack: 0.03, decay: 0.9 });
+    this._noiseHit(out, { type: 'bandpass', freq: 500, toFreq: 2500, q: 1.2, peak: 0.4, decay: 1.2 });
+  }
+  sfx_shield(vol, pan) {     // shimmer up
+    const out = this._out(vol * 0.8, pan);
+    [523, 659, 784, 1047].forEach((f, i) => this._tone(out, { type: 'sine', freq: f, peak: 0.12, decay: 0.25, at: i * 0.04 }));
+  }
+  sfx_shieldhit(vol, pan) { this._tone(this._out(vol * 0.6, pan), { type: 'sine', freq: 1900, toFreq: 1400, peak: 0.15, decay: 0.1 }); }
+  sfx_repair(vol, pan) {     // ratchet-ratchet-ding
+    const out = this._out(vol, pan);
+    for (let i = 0; i < 3; i++) this._noiseHit(out, { type: 'highpass', freq: 3000, peak: 0.25, decay: 0.03, at: i * 0.06 });
+    this._tone(out, { type: 'triangle', freq: 1568, peak: 0.15, decay: 0.3, at: 0.2 });
+  }
   sfx_overheat() {
     this._noiseHit(this._out(0.4, 0), { type: 'highpass', freq: 3000, peak: 0.3, decay: 0.5 });
     this._blip(330, 0.15, 0.12, 'square');

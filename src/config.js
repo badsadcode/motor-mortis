@@ -56,6 +56,25 @@ export const WEAPON = {
   overheatLock: 0.35, // must cool below this after overheating
 };
 
+// Pickups and special weapons (logic in weapons.js). Damage values are at the blast centre.
+export const PICKUP = {
+  rowSpacing: 560,     // px of racing line between crate rows
+  maxRows: 24,
+  respawn: 6,          // s until a smashed crate comes back
+  radius: 11,          // px: drive this close to smash it
+  roulette: 0.9,       // s the item slot spins before it lands
+};
+
+export const ARMS = {
+  rockets: { name: 'ROCKETS',      ammo: 3, speed: 480, life: 1.1, radius: 30, damage: 34, push: 170 },
+  homing:  { name: 'WREATH SEEKER', ammo: 1, speed: 330, life: 4.0, turn: 3.4, radius: 34, damage: 50, push: 210 },
+  mines:   { name: 'MINES',        ammo: 3, arm: 0.6, trigger: 10, life: 45, radius: 30, damage: 40, push: 230, max: 24 },
+  oil:     { name: 'OIL',          ammo: 2, radius: 15, life: 25, spin: 0.9, max: 12 },
+  nitro:   { name: 'NITRO',        ammo: 1, time: 2.5, speed: 1.5, accel: 2.0 },
+  shield:  { name: 'SHIELD',       ammo: 1, time: 5 },
+  repair:  { name: 'WRENCH',       ammo: 1, heal: 45 },
+};
+
 export const RACE = {
   countdown: 3,
   respawnDelay: 2.2,

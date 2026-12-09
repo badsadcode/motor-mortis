@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motor Mortis</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b0a10; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    canvas { image-rendering: pixelated; display: block; }
+    #loading { position: absolute; color: #e6dec9; font: bold 16px "Courier New", monospace; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="loading">Digging graves…</div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

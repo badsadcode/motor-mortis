@@ -5,6 +5,60 @@ Race, ram, shoot. Every car you destroy stays on the track as wreckage, so by th
 
 *Where bad ideas receive suspiciously serious engineering.*
 
+## Play
+
+It's a plain browser game: no build step, no dependencies. Serve the folder over HTTP
+(browsers block ES modules from `file://`) and open it:
+
+```bash
+python3 -m http.server 8000
+```
+
+Then go to http://localhost:8000.
+
+| Action | Keys | Gamepad |
+|---|---|---|
+| Drive | Arrows / WASD | Left stick, RT / LT |
+| Drift (handbrake) | Space | A |
+| Shoot | J / Z / Left Ctrl | X / RB |
+| Reset onto the track | R | |
+| Pause | P / Esc | |
+| Debug overlay (mask + racing line) | F3 or ` | |
+
+## Code map
+
+Studio motto #001: *code shall remain understandable to whichever AI inherits this mess.*
+
+```
+index.html            page + canvas
+src/main.js           boot, title/car select, fixed 120 Hz game loop
+src/config.js         ALL tuning numbers (surfaces, physics, weapons, race rules, team colours)
+src/cars.js           car roster and stats
+src/track.js          mask -> surface grid; racing line maths (progress, projection)
+src/car.js            car physics, wall collisions, damage
+src/bodies.js         wrecks, props, circle collisions between everything
+src/ai.js             AI drivers
+src/race.js           the race: laps, positions, bullets, deaths, wrecks, respawns
+src/fx.js             particles, explosions, skid marks
+src/render.js         camera, drawing, HUD
+src/input.js          keyboard + gamepad
+tools/build_track_data.py   generates data/tracks/<id>.json (racing line + props) from Sparky's masks
+```
+
+How a few things work:
+- **Surfaces** come straight from the track mask colours (docs/TRACK_SPEC.md), one byte per pixel.
+- **Lap progress** follows a racing line generated from the mask. Each car only searches a
+  short window of the line ahead of it, so cutting across the infield doesn't count until
+  you're back on the track.
+- **Wrecks** are permanent static obstacles. Explosions push and damage nearby cars.
+- **Team colours** are applied at load time by swapping Sparky's three magenta livery keys.
+
+Regenerate track data after changing a mask (needs numpy, scipy, scikit-image, pillow):
+
+```bash
+python3 tools/build_track_data.py --preview
+```
+
 ## Docs
 
 - [Car sprite spec](docs/ART_SPEC.md): what to draw and how to export it (for Sparky 🎨)

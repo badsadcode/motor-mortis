@@ -81,4 +81,6 @@ export const TEAMS = [
   { name: 'Grape',  ramp: ['#a58bba', '#786074', '#4f3a66'] },
   { name: 'Teal',   ramp: ['#a8cbcc', '#507c8a', '#325765'] },
   { name: 'Bone',   ramp: ['#e6dec9', '#aca9b5', '#7e7989'] },
+  { name: 'Mourning', ramp: ['#544f5f', '#302c37', '#181720'] }, // Sunday's funeral procession
 ];
+export const MOURNING_TEAM = TEAMS.length - 1;

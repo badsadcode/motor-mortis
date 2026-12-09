@@ -5,6 +5,17 @@ Race, ram, shoot. Every car you destroy stays on the track as wreckage, so by th
 
 *Where bad ideas receive suspiciously serious engineering.*
 
+## Tracks
+
+| Track | Laps | Notes |
+|---|---|---|
+| Cemetery Circuit | 3 | The original. Open grave, mausoleum archway |
+| Scrapyard Gauntlet | 3 | Flat figure-8 crossing, oil, crusher |
+| Crematorium Ring | 3 | Fast oval, boost pads, fire pits |
+| Sunday Procession | 3 | A slow funeral convoy drives the route. Roundabout west arc doesn't count (gate) |
+| The Long Goodbye | 1 | 4096×2532 mega track, six named sections, two alternative routes (branches) |
+| Double Cross | 1 | 4096×2532, two flat crossings passed twice each per lap |
+
 ## Play
 
 It's a plain browser game: no build step, no dependencies. Serve the folder over HTTP
@@ -52,6 +63,9 @@ How a few things work:
 - **Lap progress** follows a racing line generated from the mask. Each car only searches a
   short window of the line ahead of it, so cutting across the infield doesn't count until
   you're back on the track.
+- **Gates** (Sunday's roundabout) must be physically crossed before progress can pass them.
+- **Branches** (The Long Goodbye) map progress along an alternative route proportionally onto
+  the main-line stretch it replaces.
 - **Wrecks** are permanent static obstacles. Explosions push and damage nearby cars.
 - **Team colours** are applied at load time by swapping Sparky's three magenta livery keys.
 

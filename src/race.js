@@ -1,23 +1,26 @@
 // The race: owns every car, wreck, prop and bullet, runs one physics step at a time,
 // and keeps score (laps, positions, wrecks caused).
 
-import { RACE, WEAPON, LAPS, PHYS } from './config.js';
+import { RACE, WEAPON, PHYS } from './config.js';
 import { Wreck, Prop, collide } from './bodies.js';
 import { FX } from './fx.js';
-import { AIDriver } from './ai.js';
+import { AIDriver, ProcessionDriver } from './ai.js';
 
 export class Race {
   /**
    * @param track   Track
    * @param entries [{ car: Car, ai?: {skill, aggression} }], the first entry is on pole
    * @param sprites { fx: {...}, props: {...} }
+   * @param npcs    Cars that aren't racing (Sunday's funeral procession), or []
    */
-  constructor(track, entries, sprites) {
+  constructor(track, entries, sprites, npcs = []) {
     this.track = track;
-    this.laps = LAPS;
+    this.laps = track.laps;
     this.cars = entries.map(e => e.car);
     this.player = this.cars.find(c => c.driver === 'player');
     this.drivers = entries.filter(e => e.ai).map(e => new AIDriver(e.car, track, e.ai));
+    this.npcs = npcs;
+    npcs.forEach((car, i) => this.drivers.push(new ProcessionDriver(car, track, npcs[i - 1] || null, track.data.procession.speed)));
     this.wrecks = [];
     this.bullets = [];
     this.fx = new FX(track, sprites.fx);
@@ -31,6 +34,7 @@ export class Race {
     this.sounds = [];         // sound events for audio.js: {name, x?, y?, strength?}
     this._lastBeep = null;
     this._placeGrid();
+    this._placeProcession();
   }
 
   // ------------------------------------------------------------------ setup
@@ -55,9 +59,24 @@ export class Race {
     });
   }
 
+  _placeProcession() {
+    // The convoy starts a third of a lap ahead of the grid, leader first.
+    const L = this.track.length;
+    this.npcs.forEach((car, i) => {
+      const s = L * 0.3 - i * 34;
+      const p = this.track.pointAt(s);
+      car.placeAt(p.x, p.y, Math.atan2(p.dy, p.dx));
+      car.lineIdx = p.idx; car.lineS = this.track.wrapS(s); car.dist = s;
+    });
+    for (const car of this.allCars) car.gateDist = this.track.nextGateAfter(car.dist);
+  }
+
   // ------------------------------------------------------------------ queries
 
-  get obstacles() { return [...this.cars.filter(c => !c.dead), ...this.wrecks, ...this.props.filter(p => p.type === 'tire_stack')]; }
+  /** Racers plus non-racing cars: everything that drives and can be wrecked. */
+  get allCars() { return this.npcs.length ? [...this.cars, ...this.npcs] : this.cars; }
+
+  get obstacles() { return [...this.allCars.filter(c => !c.dead), ...this.wrecks, ...this.props.filter(p => p.type === 'tire_stack')]; }
 
   lapOf(car) { return Math.min(this.laps, Math.max(1, Math.floor(car.dist / this.track.length) + 1)); }
 
@@ -90,17 +109,18 @@ export class Race {
       this.countdown -= dt;
       const n = Math.ceil(this.countdown);
       if (n !== this._lastBeep && n > 0) { this._lastBeep = n; this.sound('beep'); }
-      for (const c of this.cars) c.input = { throttle: 0, brake: 0, steer: 0, handbrake: false, fire: false };
+      for (const c of this.allCars) c.input = { throttle: 0, brake: 0, steer: 0, handbrake: false, fire: false };
       if (this.countdown <= 0) { this.state = 'racing'; this.sound('go'); }
       this.fx.update(dt);
       return;
     }
     this.time += dt;
 
-    const world = { obstacles: this.obstacles, cars: this.cars, requestReset: c => this.resetToTrack(c) };
+    const world = { obstacles: this.obstacles, cars: this.allCars, requestReset: c => this.resetToTrack(c) };
     for (const d of this.drivers) d.think(dt, world);
 
-    for (const car of this.cars) {
+    for (const car of this.allCars) {
+      car.prevX = car.x; car.prevY = car.y;
       if (car.dead) {
         car.respawnTimer -= dt;
         if (car.respawnTimer <= 0) this._respawn(car);
@@ -132,7 +152,7 @@ export class Race {
   }
 
   _collisions() {
-    const live = this.cars.filter(c => !c.dead);
+    const live = this.allCars.filter(c => !c.dead);
     const movers = [...live, ...this.props];
     const all = [...movers, ...this.wrecks];
     for (let i = 0; i < movers.length; i++) {
@@ -182,7 +202,7 @@ export class Race {
       for (let s = 0; s < steps && alive; s++) {
         bl.x += bl.vx * dt / steps; bl.y += bl.vy * dt / steps;
         if (this.track.isWall(bl.x, bl.y)) { this.fx.burst(bl.x, bl.y, 'spark', 1); if (Math.random() < 0.3) this.sound('ricochet', bl.x, bl.y); alive = false; break; }
-        for (const c of this.cars) {
+        for (const c of this.allCars) {
           if (c === bl.owner || c.dead || !c.contains(bl.x, bl.y)) continue;
           c.damage(WEAPON.damage, bl.owner, this.time);
           c.vx += bl.vx * 0.01; c.vy += bl.vy * 0.01;
@@ -203,11 +223,11 @@ export class Race {
   }
 
   _deaths() {
-    for (const car of this.cars) {
+    for (const car of this.allCars) {
       if (car.dead || car.health > 0) continue;
       car.dead = true;
       car.deaths++;
-      car.respawnTimer = RACE.respawnDelay;
+      car.respawnTimer = car.driver === 'npc' ? RACE.respawnDelay * 3 : RACE.respawnDelay;
       const wreck = new Wreck(car);
       this.wrecks.push(wreck);
       if (this.wrecks.length > RACE.maxWrecks) this.wrecks.shift();
@@ -216,11 +236,11 @@ export class Race {
 
       const killer = car.lastHitBy && this.time - car.lastHitTime < RACE.killCreditWindow ? car.lastHitBy : null;
       if (killer && killer !== car) killer.kills++;
-      if (killer === this.player) { this.message(`WRECKED ${car.name.toUpperCase()}!`); this.sound('kill'); }
+      if (killer === this.player) { this.message(car.driver === 'npc' ? 'WRECKED A MOURNER! (shame)' : `WRECKED ${car.name.toUpperCase()}!`); this.sound('kill'); }
       else if (car === this.player) { this.message(killer ? `${killer.name} got you` : 'You wrecked yourself', 2.2); this.sound('wrecked'); }
 
       // Explosions shove and hurt anything nearby: chain reactions welcome.
-      for (const o of [...this.cars, ...this.props]) {
+      for (const o of [...this.allCars, ...this.props]) {
         if (o === car || o.dead) continue;
         const dx = o.x - car.x, dy = o.y - car.y, d = Math.hypot(dx, dy);
         if (d > RACE.explosionRadius || d < 0.01) continue;
@@ -232,29 +252,51 @@ export class Race {
     }
   }
 
-  _respawn(car) {
-    // Back on the racing line where progress last counted, nudged back until it's clear.
-    let s = car.lineS - 10;
-    for (let tries = 0; tries < 30; tries++, s -= 14) {
-      const p = this.track.pointAt(s);
-      const blocked = this.obstacles.some(o => o !== car && Math.hypot(o.x - p.x, o.y - p.y) < 22);
-      if (!blocked || tries === 29) {
-        car.respawn(p.x, p.y, Math.atan2(p.dy, p.dx));
-        const pr = this.track.project(p.x, p.y, p.idx, 2, 2);
-        car.dist += this._deltaS(car.lineS, pr.s);
-        car.lineIdx = pr.idx; car.lineS = pr.s;
-        return;
+  /**
+   * A clear spot on the track at (or just behind) distance s: tries across the road
+   * first, then steps back. Never forward, so a reset can't skip track or a gate.
+   */
+  _clearSpot(car, s) {
+    const lanes = [0, 12, -12, 22, -22];
+    let fallback = null;
+    for (let back = 0; back < 30; back++) {
+      const p = this.track.pointAt(s - back * 14);
+      const half = this.track.halfWidthAt(p.idx) - car.halfW - 2;
+      for (const lane of lanes) {
+        if (Math.abs(lane) > half) continue;
+        const x = p.x - p.dy * lane, y = p.y + p.dx * lane;
+        fallback ||= { x, y, p };
+        if (this.track.isWall(x, y)) continue;
+        const blocked = this.obstacles.some(o => o !== car && Math.abs(o.x - x) < 40 && Math.abs(o.y - y) < 40 &&
+          o.circles().some(c => Math.hypot(c.x - x, c.y - y) < c.r + car.halfL + 2));
+        if (!blocked) return { x, y, p };
       }
     }
+    return fallback;
   }
 
-  /** Teleport back onto the racing line (player's R key, or a hopelessly stuck AI). */
+  _placeOnTrack(car, s) {
+    const spot = this._clearSpot(car, s);
+    car.placeAt(spot.x, spot.y, Math.atan2(spot.p.dy, spot.p.dx));
+    const pr = this.track.project(spot.x, spot.y, spot.p.idx, 2, 2);
+    car.dist += this._deltaS(car.lineS, pr.s);
+    car.lineIdx = pr.idx; car.lineS = pr.s;
+    car.prevX = car.x; car.prevY = car.y;     // a teleport isn't driving through a gate
+  }
+
+  _respawn(car) {
+    // Back on the track where progress last counted, somewhere clear.
+    car.respawn(car.x, car.y, car.angle);
+    this._placeOnTrack(car, car.lineS - 10);
+  }
+
+  /** Teleport back onto the track (player's R key, or a hopelessly stuck AI). */
   resetToTrack(car) {
     if (car.dead || car.resetCooldown > 0) return;
     car.resetCooldown = RACE.manualResetCooldown;
-    const p = this.track.pointAt(car.lineS);
-    car.placeAt(p.x, p.y, Math.atan2(p.dy, p.dx));
+    this._placeOnTrack(car, car.lineS);
     car.protect = RACE.spawnProtection;
+    car.missedGate = false;
   }
 
   _deltaS(from, to) {
@@ -266,18 +308,49 @@ export class Race {
   }
 
   _progress(dt) {
-    const L = this.track.length;
-    for (const car of this.cars) {
+    const L = this.track.length, track = this.track;
+    for (const car of this.allCars) {
       if (car.dead) continue;
-      const pr = this.track.project(car.x, car.y, car.lineIdx, 4, RACE.progressLookAhead);
-      const limit = this.track.halfWidthAt(pr.idx) + RACE.offTrackMargin;
-      if (pr.dist > limit) { car.offTrack = true; continue; }   // progress frozen until you come back
+      const racer = car.driver !== 'npc';
+
+      // Did we drive through the next gate this step?
+      if (car.gateDist !== Infinity && car.prevX !== undefined) {
+        const g = track.gateAt(car.gateDist);
+        if (segmentsCross(car.prevX, car.prevY, car.x, car.y, g.x1, g.y1, g.x2, g.y2)) {
+          car.gateDist = track.nextGateAfter(car.gateDist + 0.01);
+          car.missedGate = false;
+        }
+      }
+
+      // Where are we along the track? Main line first, then any branch route.
+      let s, idx;
+      const pr = track.project(car.x, car.y, car.lineIdx, 4, RACE.progressLookAhead);
+      if (pr.dist <= track.halfWidthAt(pr.idx) + RACE.offTrackMargin) { s = pr.s; idx = pr.idx; }
+      else {
+        const br = track.branches.length ? track.projectBranch(car.x, car.y, car.lineS, RACE.offTrackMargin) : null;
+        if (br && Math.abs(this._deltaS(car.lineS, br.s)) < 160) { s = br.s; idx = track.pointAt(br.s).idx; }
+      }
+      if (s === undefined) { car.offTrack = true; continue; }   // progress frozen until you come back
       car.offTrack = false;
-      const delta = this._deltaS(car.lineS, pr.s);
+
+      const delta = this._deltaS(car.lineS, s);
+      if (car.dist + delta > car.gateDist + 2) {                // haven't crossed the gate: no credit past it
+        if (car.dist + delta > car.gateDist + 50) car.missedGate = true;
+        continue;
+      }
       car.dist += delta;
-      car.lineIdx = pr.idx;
-      car.lineS = pr.s;
+      car.lineIdx = idx;
+      car.lineS = s;
       car.wrongWayTimer = delta < -0.05 && car.speed > 20 ? car.wrongWayTimer + dt : Math.max(0, car.wrongWayTimer - dt * 2);
+      if (!racer) continue;
+
+      if (car === this.player && track.sections.length) {
+        const sec = track.sectionAt(s);
+        if (sec && sec !== car.section) {
+          if (car.section !== undefined && !car.finished) this.message(sec.name.toUpperCase(), 2);
+          car.section = sec;
+        }
+      }
 
       if (!car.finished && car.dist >= this.laps * L) {
         car.finished = true;
@@ -300,3 +373,11 @@ export class Race {
   }
 }
 
+/** Do segments AB and CD cross? */
+function segmentsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+  const d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+  const d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  const d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  return (d1 > 0) !== (d2 > 0) && (d3 > 0) !== (d4 > 0);
+}

@@ -39,6 +39,17 @@ export class Track {
     }
     this.length = this.cum[n];
 
+    // Designed alternative routes (The Long Goodbye). Each maps onto main-line s between sStart and sEnd.
+    this.branches = (data.branches || []).map(b => {
+      const pts = b.points.map(([x, y]) => ({ x, y }));
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+      return { name: b.name, pts, cum, length: cum[cum.length - 1], sStart: b.sStart, sEnd: b.sEnd, halfWidth: b.halfWidth };
+    });
+    // Lines a car must cross before its progress may pass them (anti-shortcut). Sorted by s.
+    this.gates = [...(data.gates || [])].sort((a, b) => a.s - b.s);
+    this.sections = [...(data.sections || [])].sort((a, b) => a.s - b.s);
+
     this.minimap = this._buildMinimap();
   }
 
@@ -110,8 +121,53 @@ export class Track {
 
   halfWidthAt(idx) { return this.halfWidth[idx] ?? 24; }
 
+  /**
+   * If (x, y) is on a branch that starts near the car's current progress, return the
+   * main-line s it corresponds to: progress along the branch maps proportionally onto
+   * the main-line stretch it replaces.
+   */
+  projectBranch(x, y, lineS, margin) {
+    for (const b of this.branches) {
+      const span = this.wrapS(b.sEnd - b.sStart);
+      const into = this.wrapS(lineS - b.sStart);
+      if (into > span + 40 && into < this.length - 120) continue;    // car isn't near this branch
+      let best = null;
+      for (let i = 0; i < b.pts.length - 1; i++) {
+        const a = b.pts[i], c = b.pts[i + 1];
+        const vx = c.x - a.x, vy = c.y - a.y, len2 = vx * vx + vy * vy || 1;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / len2));
+        const d = Math.hypot(x - (a.x + vx * t), y - (a.y + vy * t));
+        if (!best || d < best.d) best = { d, bs: b.cum[i] + Math.sqrt(len2) * t };
+      }
+      if (best && best.d <= b.halfWidth + margin) {
+        return { s: this.wrapS(b.sStart + (best.bs / b.length) * span), dist: best.d, name: b.name };
+      }
+    }
+    return null;
+  }
+
+  /** Absolute progress distance of the first gate strictly after `dist` (Infinity if no gates). */
+  nextGateAfter(dist) {
+    if (!this.gates.length) return Infinity;
+    const L = this.length;
+    const base = Math.floor(dist / L) * L;
+    for (const g of this.gates) if (base + g.s > dist) return base + g.s;
+    return base + L + this.gates[0].s;
+  }
+
+  gateAt(absDist) {
+    const s = this.wrapS(absDist);
+    return this.gates.reduce((best, g) => (Math.abs(g.s - s) < Math.abs(best.s - s) ? g : best), this.gates[0]);
+  }
+
+  sectionAt(s) {
+    let cur = null;
+    for (const sec of this.sections) if (sec.s <= s) cur = sec;
+    return cur || this.sections[this.sections.length - 1] || null;
+  }
+
   _buildMinimap() {
-    const scale = 0.09;
+    const scale = Math.min(90 / this.w, 52 / this.h);   // fit the HUD whatever the track size
     const c = makeCanvas(Math.ceil(this.w * scale) + 4, Math.ceil(this.h * scale) + 4);
     const ctx = c.getContext('2d');
     ctx.strokeStyle = 'rgba(230,222,201,0.85)';

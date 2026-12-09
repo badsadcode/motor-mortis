@@ -46,7 +46,7 @@ export class Renderer {
 
     // shadows first, then bodies, so a car never gets another car's shadow on top of it
     const wrecks = race.wrecks.filter(visible);
-    const cars = race.cars.filter(c => !c.dead && visible(c));
+    const cars = race.allCars.filter(c => !c.dead && visible(c));
     for (const w of wrecks) this._sprite(ctx, w.skin.shadow, 3, w, cx - 2, cy - 2, 0.35);
     for (const p of race.props) if (visible(p)) this._prop(ctx, p, cx - 1, cy - 1, true);
     for (const c of cars) this._sprite(ctx, c.skin.shadow, c.damageFrame, c, cx - 2, cy - 2, 0.35);
@@ -101,7 +101,7 @@ export class Renderer {
     ctx.strokeStyle = '#fff'; ctx.beginPath();
     race.track.pts.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, p.x - cx, p.y - cy));
     ctx.closePath(); ctx.stroke();
-    for (const c of race.cars) {
+    for (const c of race.allCars) {
       if (c.dead) continue;
       const p = race.track.pointAt(c.lineS);
       ctx.strokeStyle = c.offTrack ? '#f00' : '#0f0';
@@ -155,9 +155,9 @@ export class Renderer {
     this.box(mx - 2, my - 2, mw + 4, mh + 4);
     ctx.drawImage(mm.canvas, mx * s, my * s, mw * s, mh * s);
     for (const w of race.wrecks) this.box(mx + 2 + w.x * mm.scale - 0.5, my + 2 + w.y * mm.scale - 0.5, 1, 1, '#544f5f');
-    for (const c of race.cars) {
+    for (const c of race.allCars) {
       if (c.dead) continue;
-      const col = c === p ? '#f8d381' : '#e78053';
+      const col = c === p ? '#f8d381' : c.driver === 'npc' ? '#aca9b5' : '#e78053';
       const size = c === p ? 3 : 2;
       this.box(mx + 2 + c.x * mm.scale - size / 2, my + 2 + c.y * mm.scale - size / 2, size, size, col);
     }
@@ -174,7 +174,8 @@ export class Renderer {
       this.text('WRECKED', VIEW_W / 2, 100, { size: 22, align: 'center', colour: '#e78053' });
       this.text(`respawning in ${Math.max(0, p.respawnTimer).toFixed(1)}`, VIEW_W / 2, 126, { size: 8, align: 'center' });
     } else if (race.state === 'racing') {
-      if (p.offTrack) { this.text('BACK TO THE TRACK!', VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#e78053' }); msgY += 16; this.text('(R to reset)', VIEW_W / 2, msgY, { size: 7, align: 'center' }); msgY += 12; }
+      if (p.missedGate) { this.text('MISSED THE ROUTE!', VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#e78053' }); msgY += 16; this.text('go back, or R to reset', VIEW_W / 2, msgY, { size: 7, align: 'center' }); msgY += 12; }
+      else if (p.offTrack) { this.text('BACK TO THE TRACK!', VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#e78053' }); msgY += 16; this.text('(R to reset)', VIEW_W / 2, msgY, { size: 7, align: 'center' }); msgY += 12; }
       else if (p.wrongWayTimer > 0.8) { this.text('WRONG WAY', VIEW_W / 2, msgY, { size: 14, align: 'center', colour: '#e78053' }); msgY += 18; }
     }
     for (const e of race.events) {
@@ -193,7 +194,12 @@ export class Renderer {
       const row = `${String(i + 1).padStart(2)}.  ${c.name.padEnd(18).slice(0, 18)}  ${time}  ${String(c.kills).padStart(4)}`;
       this.text(row, VIEW_W / 2 - 112, 86 + i * 14, { size: 7, colour });
     });
-    this.text('ENTER: race again    ESC: change car', VIEW_W / 2, 210, { size: 7, align: 'center', colour: '#aca9b5' });
+    if (race.bestInfo) {
+      const b = race.bestInfo;
+      this.text(b.isNew ? `NEW BEST TIME: ${formatTime(b.best)}!` : `best on this track: ${formatTime(b.best)}`,
+        VIEW_W / 2, 194, { size: 8, align: 'center', colour: b.isNew ? '#f8d381' : '#aca9b5' });
+    }
+    this.text('ENTER: race again    ESC: change car / track', VIEW_W / 2, 210, { size: 7, align: 'center', colour: '#aca9b5' });
   }
 }
 

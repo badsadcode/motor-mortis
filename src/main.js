@@ -1,22 +1,28 @@
 // Motor Mortis: boot, the title / car-select screen, and the fixed-timestep game loop.
 
-import { VIEW_W, VIEW_H, PHYSICS_HZ, TEAMS, GRID_SIZE } from './config.js';
+import { VIEW_W, VIEW_H, PHYSICS_HZ, TEAMS, GRID_SIZE, MOURNING_TEAM } from './config.js';
 import { CARS, CAR_BY_ID } from './cars.js';
 import { loadImage, loadJSON, recolour, silhouette } from './assets.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
 import { Race } from './race.js';
-import { Renderer } from './render.js';
+import { Renderer, formatTime } from './render.js';
 import { readDriving, wasPressed, clearPressed } from './input.js';
 import { Sound } from './audio.js';
 
-const TRACK_ID = 'cemetery_circuit';
+// Track order on the title screen. Data: data/tracks/<id>.json (tools/build_track_data.py).
+const TRACK_IDS = ['cemetery_circuit', 'scrapyard_gauntlet', 'crematorium_ring', 'sunday_procession', 'the_long_goodbye', 'double_cross'];
+const BEST_KEY = 'motor-mortis-best-times';
 const PLAYER_GRID_SLOT = 3;   // second row, so there's someone to ram straight away
 const DT = 1 / PHYSICS_HZ;
 
 const game = {
   state: 'loading',           // loading | title | race | paused
-  selected: 0,
+  selected: 0,               // car index
+  trackIndex: 0,
+  tracks: {},                // id -> Track, once its images have loaded
+  trackData: {},             // id -> track JSON (all loaded at boot)
+  loadingTrack: {},          // id -> Promise<Track>
   race: null,
   track: null,
   sprites: null,
@@ -28,16 +34,17 @@ const game = {
 // Browsers only start audio after a user gesture.
 for (const ev of ['keydown', 'pointerdown']) addEventListener(ev, () => game.sound.unlock());
 window.MM = game;            // handy in the browser console (and for automated playtests)
-game.makeRace = id => makeRace(id);
+game.makeRace = (carId, trackId = TRACK_IDS[game.trackIndex]) => makeRace(carId, game.tracks[trackId]);
+game.loadTrack = id => loadTrack(id);
+game.TRACK_IDS = TRACK_IDS;
 
 async function boot() {
   const canvas = document.getElementById('game');
   game.renderer = new Renderer(canvas);
   const loading = document.getElementById('loading');
   try {
-    const data = await loadJSON(`data/tracks/${TRACK_ID}.json`);
-    const [ground, over, mask] = await Promise.all([data.images.ground, data.images.over, data.images.mask].map(loadImage));
-    game.track = new Track(data, { ground, over, mask });
+    const datas = await Promise.all(TRACK_IDS.map(id => loadJSON(`data/tracks/${id}.json`)));
+    TRACK_IDS.forEach((id, i) => (game.trackData[id] = datas[i]));
 
     const carImgs = await Promise.all(CARS.map(c => loadImage(c.sprite)));
     const [explosion, smoke, sparks, cone, tyres] = await Promise.all([
@@ -50,9 +57,12 @@ async function boot() {
       props: { traffic_cone: cone, tire_stack: tyres },
     };
     game.skinCache = new Map();
+    game.track = await loadTrack(TRACK_IDS[0]);
     loading.remove();
     game.state = 'title';
-    game.titleRace = makeRace(CARS[0].id);  // the title screen shows the grid behind the menu
+    game.titleRace = makeRace(CARS[0].id, game.track);  // the title screen shows the grid behind the menu
+    // warm up the other tracks in the background, one at a time
+    (async () => { for (const id of TRACK_IDS) await loadTrack(id).catch(e => console.warn(e)); })();
   } catch (err) {
     loading.textContent = `Failed to load: ${err.message}. (Serve the folder over http, see README.)`;
     throw err;
@@ -76,7 +86,27 @@ function skin(carId, team) {
   return game.skinCache.get(key);
 }
 
-function makeRace(playerCarId) {
+/** Load a track's three images and build its Track (cached). */
+function loadTrack(id) {
+  if (!game.loadingTrack[id]) {
+    const data = game.trackData[id];
+    game.loadingTrack[id] = Promise.all([data.images.ground, data.images.over, data.images.mask].map(loadImage))
+      .then(([ground, over, mask]) => (game.tracks[id] = new Track(data, { ground, over, mask })));
+  }
+  return game.loadingTrack[id];
+}
+
+function bestTimes() {
+  try { return JSON.parse(localStorage.getItem(BEST_KEY) || '{}'); } catch (e) { return {}; }
+}
+function saveBest(trackId, t) {
+  const all = bestTimes();
+  const isNew = !(all[trackId] <= t);
+  if (isNew) { all[trackId] = t; try { localStorage.setItem(BEST_KEY, JSON.stringify(all)); } catch (e) { /* ignore */ } }
+  return { best: all[trackId], isNew };
+}
+
+function makeRace(playerCarId, track) {
   const rivals = CARS.filter(c => c.id !== playerCarId).sort(() => Math.random() - 0.5).slice(0, GRID_SIZE - 1);
   const entries = rivals.map((def, i) => ({
     car: new Car(def, skin(def.id, i + 1), { driver: 'ai', team: i + 1 }),
@@ -84,11 +114,29 @@ function makeRace(playerCarId) {
   }));
   const def = CAR_BY_ID[playerCarId];
   entries.splice(PLAYER_GRID_SLOT, 0, { car: new Car(def, skin(def.id, 0), { driver: 'player', team: 0, name: 'You' }) });
-  return new Race(game.track, entries, game.sprites);
+  // Sunday Procession: the funeral convoy (not racing, very wreckable)
+  const npcs = (track.data.procession?.cars || []).map(id =>
+    new Car(CAR_BY_ID[id], skin(id, MOURNING_TEAM), { driver: 'npc', team: MOURNING_TEAM, name: 'Mourner' }));
+  return new Race(track, entries, game.sprites, npcs);
+}
+
+function selectTrack(step) {
+  game.trackIndex = (game.trackIndex + step + TRACK_IDS.length) % TRACK_IDS.length;
+  game.sound.play('menu');
+  const id = TRACK_IDS[game.trackIndex];
+  loadTrack(id).then(track => {
+    if (TRACK_IDS[game.trackIndex] !== id) return;     // player moved on while it loaded
+    game.track = track;
+    game.titleRace = makeRace(CARS[game.selected].id, track);
+  });
 }
 
 function startRace() {
-  game.race = makeRace(CARS[game.selected].id);
+  const track = game.tracks[TRACK_IDS[game.trackIndex]];
+  if (!track) return;                                   // still loading; title shows it
+  game.track = track;
+  game.sound.play('start');
+  game.race = makeRace(CARS[game.selected].id, track);
   game.renderer.follow(game.race.player, game.track, 0, true);
   game.resultsDelay = 0;
   game.state = 'race';
@@ -104,7 +152,9 @@ function tick(dt) {
   if (game.state === 'title') {
     if (wasPressed('ArrowLeft', 'KeyA')) { game.selected = (game.selected + CARS.length - 1) % CARS.length; game.sound.play('menu'); }
     if (wasPressed('ArrowRight', 'KeyD')) { game.selected = (game.selected + 1) % CARS.length; game.sound.play('menu'); }
-    if (wasPressed('Enter', 'Space')) { game.sound.play('start'); startRace(); }
+    if (wasPressed('ArrowUp', 'KeyW')) selectTrack(-1);
+    if (wasPressed('ArrowDown', 'KeyS')) selectTrack(1);
+    if (wasPressed('Enter', 'Space')) startRace();
     game.titleRace.fx.update(dt);
     return;
   }
@@ -117,6 +167,7 @@ function tick(dt) {
   const race = game.race;
   if (wasPressed('KeyP')) { game.state = 'paused'; return; }
   if (race.state === 'finished') {
+    if (!race.bestInfo) race.bestInfo = saveBest(race.track.data.id, race.player.finishTime);
     game.resultsDelay += dt;
     if (game.resultsDelay > 1.5) {
       if (wasPressed('Enter')) { startRace(); return; }
@@ -160,14 +211,20 @@ function drawTitle() {
   r.box(0, 0, VIEW_W, VIEW_H, 'rgba(11,10,16,0.7)');
 
   r.text('MOTOR MORTIS', VIEW_W / 2, 14, { size: 30, align: 'center', colour: '#f8d381' });
-  r.text(`${game.track.name}  ·  ${game.race?.laps ?? 3} laps  ·  ${GRID_SIZE} cars`, VIEW_W / 2, 50, { size: 8, align: 'center', colour: '#aca9b5' });
+  // track select
+  const tid = TRACK_IDS[game.trackIndex], td = game.trackData[tid];
+  const best = bestTimes()[tid];
+  const ready = !!game.tracks[tid];
+  r.text(`▲ ${td.name} ▼`, VIEW_W / 2, 47, { size: 10, align: 'center', colour: '#e6dec9' });
+  r.text(`track ${game.trackIndex + 1}/${TRACK_IDS.length}  ·  ${td.laps} lap${td.laps > 1 ? 's' : ''}  ·  ${GRID_SIZE} cars  ·  ` +
+    (ready ? (best ? `best ${formatTime(best)}` : 'no best time yet') : 'loading…'), VIEW_W / 2, 60, { size: 7, align: 'center', colour: '#aca9b5' });
 
   // car select: big sprite + stats
   const def = CARS[game.selected];
   const ctx = r.ctx, s = r.scale, big = 3 * 32, half = big / 2;
   ctx.imageSmoothingEnabled = false;
   const sk = skin(def.id, 0);
-  const cx = VIEW_W / 2 - 80, cy = 118;
+  const cx = VIEW_W / 2 - 80, cy = 124;
   ctx.globalAlpha = 0.4;
   ctx.drawImage(sk.shadow, 0, 0, 32, 32, (cx - half + 4) * s, (cy - half + 4) * s, big * s, big * s);
   ctx.globalAlpha = 1;
@@ -176,24 +233,24 @@ function drawTitle() {
   r.text('>', cx + 46, cy - 8, { size: 16, colour: '#aca9b5' });
 
   const sx = VIEW_W / 2 - 10;
-  r.text(def.name, sx, 72, { size: 13, colour: '#f8d381' });
-  r.text(`${def.cls}  ·  car ${game.selected + 1}/${CARS.length}`, sx, 89, { size: 7, colour: '#aca9b5' });
+  r.text(def.name, sx, 78, { size: 13, colour: '#f8d381' });
+  r.text(`${def.cls}  ·  car ${game.selected + 1}/${CARS.length}`, sx, 94, { size: 7, colour: '#aca9b5' });
   const max = Object.fromEntries(['maxSpeed', 'accel', 'grip', 'turn', 'health'].map(k => [k, Math.max(...CARS.map(c => c[k]))]));
   [['SPEED', 'maxSpeed'], ['ACCEL', 'accel'], ['GRIP', 'grip'], ['TURN', 'turn'], ['ARMOUR', 'health']].forEach(([label, key], i) => {
-    const y = 104 + i * 12;
+    const y = 108 + i * 11;
     r.text(label, sx, y, { size: 7 });
     r.box(sx + 42, y + 1, 90, 5, '#302c37');
     r.box(sx + 42, y + 1, 90 * Math.min(1, def[key] / max[key]), 5, '#d69a4c');
   });
 
   const help = [
-    '←/→ choose car    ENTER start    (click here first if keys do nothing)',
+    '←/→ car    ↑/↓ track    ENTER start    (click here first if keys do nothing)',
     '',
     'DRIVE  arrows / WASD     DRIFT  space',
     `SHOOT  J / Z / ctrl   RESET  R   PAUSE  P   SOUND  M (${game.sound.muted ? 'off' : 'on'})`,
     'Wrecks stay on the track. Use that.',
   ];
-  help.forEach((line, i) => r.text(line, VIEW_W / 2, 182 + i * 12, { size: 7, align: 'center', colour: i === 4 ? '#e78053' : '#e6dec9' }));
+  help.forEach((line, i) => r.text(line, VIEW_W / 2, 186 + i * 12, { size: 7, align: 'center', colour: i === 4 ? '#e78053' : '#e6dec9' }));
 }
 
 boot();

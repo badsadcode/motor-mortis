@@ -230,5 +230,6 @@ export class Car {
     this.protect = RACE.spawnProtection;
     this.heat = 0; this.overheated = false;
     this.lastHitBy = null;
+    this.missedGate = false;
   }
 }

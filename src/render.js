@@ -2,7 +2,7 @@
 // whole number onto the visible canvas (crisp pixels). The HUD is drawn afterwards at full
 // resolution so text stays sharp.
 
-import { VIEW_W, VIEW_H, WEAPON } from './config.js';
+import { VIEW_W, VIEW_H, WEAPON, RACE } from './config.js';
 import { makeCanvas } from './assets.js';
 
 export class Renderer {
@@ -176,6 +176,7 @@ export class Renderer {
     } else if (race.state === 'racing') {
       if (p.missedGate) { this.text('MISSED THE ROUTE!', VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#e78053' }); msgY += 16; this.text('go back, or R to reset', VIEW_W / 2, msgY, { size: 7, align: 'center' }); msgY += 12; }
       else if (p.offTrack) { this.text('BACK TO THE TRACK!', VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#e78053' }); msgY += 16; this.text('(R to reset)', VIEW_W / 2, msgY, { size: 7, align: 'center' }); msgY += 12; }
+      else if (p.jammed > RACE.jamHintAfter) { this.text('STUCK?', VIEW_W / 2, msgY, { size: 12, align: 'center', colour: '#e78053' }); msgY += 16; this.text(`R to reset (auto in ${Math.max(0, RACE.jamResetAfter - p.jammed).toFixed(0)})`, VIEW_W / 2, msgY, { size: 7, align: 'center' }); msgY += 12; }
       else if (p.wrongWayTimer > 0.8) { this.text('WRONG WAY', VIEW_W / 2, msgY, { size: 14, align: 'center', colour: '#e78053' }); msgY += 18; }
     }
     for (const e of race.events) {

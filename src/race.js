@@ -127,6 +127,8 @@ export class Race {
         continue;
       }
       car.update(dt, this.track, this.fx, this.time);
+      // Safety net: pedal down but going nowhere for a while -> put the car back on the road.
+      if (car.jammed > RACE.jamResetAfter) { car.resetCooldown = 0; this.resetToTrack(car); }
       const b = car.tryFire();
       if (b) { this.bullets.push(b); this.fx.muzzle(b.x, b.y); this.sound('shoot', b.x, b.y); }
       for (const e of car.events) {

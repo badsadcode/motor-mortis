@@ -64,6 +64,8 @@ export const RACE = {
   explosionDamage: 18,
   explosionPush: 140,
   killCreditWindow: 4,       // s: the last car to hit you gets the wreck credit
+  jamHintAfter: 1.5,         // s of pedal-down without moving before "STUCK? R to reset"
+  jamResetAfter: 5,          // s before the car is put back on the road automatically
   offTrackMargin: 40,        // px beyond road half-width before progress freezes
   progressLookAhead: 30,     // racing line points searched ahead each step (~240px)
   maxWrecks: 40,

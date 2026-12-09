@@ -50,6 +50,8 @@ export class Car {
     this.finishTime = 0;
     this.wrongWayTimer = 0;
     this.resetCooldown = 0;
+    this.wallContact = 0;      // >0 shortly after touching a wall: allows scrub-steering out
+    this.jammed = 0;           // seconds of pedal-down without actually moving (stuck detector)
   }
 
   get speed() { return Math.hypot(this.vx, this.vy); }
@@ -71,16 +73,70 @@ export class Car {
     ];
   }
 
-  /** Points around the body outline that must stay out of walls. */
+  /**
+   * Points around the body outline, at most 4 px apart, that must stay out of walls. Dense on
+   * purpose: thin walls (Double Cross) slipped between a sparse corners-and-midpoints probe,
+   * wedging the car with wall inside its outline so every move was refused.
+   */
+  _outline() {
+    if (this._outlinePts) return this._outlinePts;
+    const hl = this.halfL - 0.5, hw = this.halfW - 0.5, pts = [];
+    const nl = Math.ceil((2 * hl) / 4), nw = Math.ceil((2 * hw) / 4);
+    for (let i = 0; i <= nl; i++) { const x = -hl + (2 * hl * i) / nl; pts.push([x, hw], [x, -hw]); }
+    for (let j = 1; j < nw; j++) { const y = -hw + (2 * hw * j) / nw; pts.push([hl, y], [-hl, y]); }
+    return (this._outlinePts = pts);
+  }
+
+  /** First outline point inside a wall at this pose, or null. */
   _wallProbe(track, x, y, angle) {
     const c = Math.cos(angle), s = Math.sin(angle);
-    const hl = this.halfL - 0.5, hw = this.halfW - 0.5;
-    const local = [[hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw], [0, hw], [0, -hw], [hl, 0], [-hl, 0]];
-    for (const [lx, ly] of local) {
+    for (const [lx, ly] of this._outline()) {
       const px = x + lx * c - ly * s, py = y + lx * s + ly * c;
       if (track.isWall(px, py)) return { x: px, y: py };
     }
     return null;
+  }
+
+  /** Direction that pushes the car off a wall point: the wall normal (on our side), else hit -> centre. */
+  _pushOut(track, hit) {
+    const dx = this.x - hit.x, dy = this.y - hit.y, l = Math.hypot(dx, dy) || 1;
+    const n = track.wallNormal(hit.x, hit.y);
+    if (!n) return { x: dx / l, y: dy / l };
+    // Thin walls have open ground on both sides, so the normal can point out the far side.
+    // Always push towards our own side of the wall.
+    return n.x * dx + n.y * dy < 0 ? { x: -n.x, y: -n.y } : n;
+  }
+
+  /**
+   * Nearest wall-free position for this car at `angle`, searching rings of 8 directions out to
+   * maxDist px (the guessed push-out direction first). Null if nothing fits.
+   */
+  _freeSpot(track, angle, maxDist, hint) {
+    if (!this._wallProbe(track, this.x, this.y, angle)) return { x: this.x, y: this.y };
+    for (let d = 0.5; d <= maxDist; d += 0.5) {
+      if (hint) {
+        const x = this.x + hint.x * d, y = this.y + hint.y * d;
+        if (!this._wallProbe(track, x, y, angle)) return { x, y };
+      }
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4, x = this.x + Math.cos(a) * d, y = this.y + Math.sin(a) * d;
+        if (!this._wallProbe(track, x, y, angle)) return { x, y };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Turn to newAngle. If the nose or tail would clip a wall, pivot off it: shift the car up to
+   * 3 px to wherever the turned body fits. Only refuse when nothing nearby fits.
+   */
+  _rotate(newAngle, track) {
+    const hit = this._wallProbe(track, this.x, this.y, newAngle);
+    if (!hit) { this.angle = newAngle; return; }
+    this.wallContact = 0.25;
+    // the longer we've been jammed, the further the car may squirm to fit the turn
+    const p = this._freeSpot(track, newAngle, 3 + Math.min(5, this.jammed * 4), this._pushOut(track, hit));
+    if (p) { this.x = p.x; this.y = p.y; this.angle = newAngle; }
   }
 
   /** Point inside this car's rotated box? (bullets) */
@@ -104,6 +160,7 @@ export class Car {
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     this.resetCooldown = Math.max(0, this.resetCooldown - dt);
     this.heat = Math.max(0, this.heat - WEAPON.coolPerSec * dt);
+    this.wallContact = Math.max(0, this.wallContact - dt);
     if (this.overheated && this.heat < WEAPON.overheatLock) this.overheated = false;
 
     const def = this.def;
@@ -150,14 +207,22 @@ export class Car {
     this.vy = f.y * vf + r.y * vr;
 
     // --- steering ---
-    const speedForTurn = Math.min(1, Math.abs(vf) / 55);            // can't turn when parked
+    // Can't turn when parked... unless you're pressed against a wall with the pedal down:
+    // then the car scrubs round on its tyres, so a nose-in crash is always steerable out of.
+    const pedal = Math.max(inp.throttle, inp.brake);
+    const speedForTurn = Math.min(1, Math.max(Math.abs(vf) / 55, this.wallContact > 0 ? 0.7 * pedal : 0));
     const highSpeedDamp = 1 - 0.3 * Math.min(1, Math.abs(vf) / def.maxSpeed);
-    let turn = def.turn * inp.steer * speedForTurn * highSpeedDamp * Math.sign(vf || 1);
+    const dir = Math.abs(vf) > 5 ? Math.sign(vf) : (inp.brake > inp.throttle ? -1 : 1);
+    let turn = def.turn * inp.steer * speedForTurn * highSpeedDamp * dir;
     if (inp.handbrake) turn *= PHYS.handbrakeTurn;
-    const newAngle = this.angle + turn * dt;
-    if (!this._wallProbe(track, this.x, this.y, newAngle)) this.angle = newAngle;
+    this._rotate(this.angle + turn * dt, track);
 
     this._move(dt, track, fx, time);
+    // Stuck detector: pedal down but still within 12 px of where we were (wiggling counts as stuck).
+    const pedalDown = inp.throttle > 0 || inp.brake > 0;
+    if (!this.jamAnchor || Math.hypot(this.x - this.jamAnchor.x, this.y - this.jamAnchor.y) > 12) {
+      this.jamAnchor = { x: this.x, y: this.y }; this.jammed = 0;
+    } else if (pedalDown) this.jammed += dt;
 
     // --- cosmetics: skids, dust, smoke ---
     const sp = this.speed;
@@ -181,9 +246,14 @@ export class Car {
       const hit = this._wallProbe(track, nx, ny, this.angle);
       if (!hit) { this.x = nx; this.y = ny; continue; }
 
-      const n = track.wallNormal(hit.x, hit.y) || { x: -this.vx / (this.speed || 1), y: -this.vy / (this.speed || 1) };
+      this.wallContact = 0.25;
+      const n = this._pushOut(track, hit);
       const vn = this.vx * n.x + this.vy * n.y;
-      if (vn < 0) {
+      if (vn < 0 && -vn < 20) {
+        // resting contact (leaning on the wall): cancel the into-wall part only, so the car
+        // can slide along and steer away instead of being glued in place
+        this.vx -= vn * n.x; this.vy -= vn * n.y;
+      } else if (vn < 0) {
         const impact = -vn;
         // reflect the into-wall part, scrub the along-wall part
         this.vx -= (1 + PHYS.wallRestitution) * vn * n.x;
@@ -195,9 +265,18 @@ export class Car {
           fx.burst(hit.x, hit.y, 'spark', Math.min(6, 1 + (impact / 30) | 0));
         }
       }
-      // nudge out if we are already touching
-      if (this._wallProbe(track, this.x, this.y, this.angle)) { this.x += n.x * 0.6; this.y += n.y * 0.6; }
+      // slide: keep whichever axis of the move is still free, so a car touching a wall at an
+      // angle scrapes along it instead of freezing
+      const sx = this.x + this.vx * sdt, sy = this.y + this.vy * sdt;
+      if (!this._wallProbe(track, sx, this.y, this.angle)) this.x = sx;
+      else if (!this._wallProbe(track, this.x, sy, this.angle)) this.y = sy;
       break;
+    }
+    // Unjam guarantee: if the body overlaps a wall (pushed in by a car, spawned badly...),
+    // pop it to the nearest free spot so forward, reverse and steering always work again.
+    if (this._wallProbe(track, this.x, this.y, this.angle)) {
+      const p = this._freeSpot(track, this.angle, 8);
+      if (p) { this.x = p.x; this.y = p.y; }
     }
   }
 
@@ -219,7 +298,7 @@ export class Car {
   }
 
   placeAt(x, y, angle) {
-    this.x = x; this.y = y; this.angle = angle;
+    this.x = x; this.y = y; this.angle = angle; this.jammed = 0; this.jamAnchor = null;
     this.vx = 0; this.vy = 0;
   }
 

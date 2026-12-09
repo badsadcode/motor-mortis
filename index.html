@@ -4,16 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Motor Mortis</title>
+  <meta name="claude:search" content="Motor Mortis is a top-down pixel-art vehicular combat racing game prototype. Pick one of fourteen cars, then race five AI rivals around a graveyard circuit, drifting, ramming and shooting; destroyed cars stay on the track as burning wrecks. Arcade car combat racer in the style of classic top-down racers.">
   <style>
     html, body { margin: 0; height: 100%; background: #0b0a10; overflow: hidden; }
     body { display: flex; align-items: center; justify-content: center; }
-    canvas { image-rendering: pixelated; display: block; }
+    canvas { image-rendering: pixelated; display: block; outline: none; }
     #loading { position: absolute; color: #e6dec9; font: bold 16px "Courier New", monospace; }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
   <div id="loading">Digging graves…</div>
+  <script>
+    // Inside an embedded frame, keys only arrive once the page has focus.
+    const cv = document.getElementById('game');
+    cv.tabIndex = 0;
+    addEventListener('pointerdown', () => cv.focus());
+    addEventListener('load', () => { try { window.focus(); cv.focus(); } catch (e) {} });
+  </script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

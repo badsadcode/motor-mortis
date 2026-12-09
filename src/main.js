@@ -174,7 +174,7 @@ function drawTitle() {
   });
 
   const help = [
-    '←/→ choose car    ENTER start',
+    '←/→ choose car    ENTER start    (click here first if keys do nothing)',
     '',
     'DRIVE  arrows / WASD     DRIFT  space',
     'SHOOT  J / Z / ctrl      RESET  R      PAUSE  P',

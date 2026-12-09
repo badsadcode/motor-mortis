@@ -36,18 +36,18 @@ export const PHYS = {
   handbrakeTurn: 1.45,       // extra steering while handbraking
   wallRestitution: 0.25,     // bounciness off walls
   wallScrub: 0.90,           // speed kept along the wall after a hit
-  wallDamageThreshold: 35,   // impact px/s before damage starts
-  wallDamagePerSpeed: 0.22,
+  wallDamageThreshold: 45,   // impact px/s before damage starts
+  wallDamagePerSpeed: 0.20,
   carRestitution: 0.35,
-  carDamageThreshold: 35,
-  carDamagePerSpeed: 0.30,
+  carDamageThreshold: 45,
+  carDamagePerSpeed: 0.26,
   rammerDamageShare: 0.35,   // the car hitting nose-first takes this share
   maxMovePerSubstep: 1.5,    // px; keeps cars from tunnelling through 2px gravestones
 };
 
 export const WEAPON = {
   cooldown: 0.10,     // s between shots
-  bulletSpeed: 360,   // px/s, added to the car's own forward speed
+  bulletSpeed: 400,   // px/s, added to the car's own forward speed
   bulletLife: 0.55,   // s
   damage: 3,
   spread: 0.05,       // rad

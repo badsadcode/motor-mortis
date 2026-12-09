@@ -26,8 +26,8 @@ export class Renderer {
 
   follow(car, track, dt, snap = false) {
     // Look ahead in the direction of travel so you can see what's coming.
-    const tx = car.x + car.vx * 0.45 - VIEW_W / 2;
-    const ty = car.y + car.vy * 0.45 - VIEW_H / 2;
+    const tx = car.x + car.vx * 0.5 - VIEW_W / 2;
+    const ty = car.y + car.vy * 0.5 - VIEW_H / 2;
     const k = snap ? 1 : 1 - Math.exp(-dt * 5);
     this.camX += (tx - this.camX) * k;
     this.camY += (ty - this.camY) * k;

@@ -39,7 +39,7 @@ export class Car {
     this.fireCooldown = 0;
     this.boostTimer = 0;
     this.surface = S.ROAD;
-    this.wallHitThisStep = null;
+    this.events = [];               // things that happened this step, for the race to turn into sounds
 
     // race progress (owned by Race)
     this.lineIdx = 0;
@@ -127,6 +127,7 @@ export class Car {
     if (surf.boost && this.boostTimer === 0) {
       vf = Math.max(vf, def.maxSpeed * surf.boost);
       this.boostTimer = 0.6;
+      this.events.push({ name: 'boost' });
       fx.burst(this.x, this.y, 'boost', 8);
     }
 
@@ -188,6 +189,7 @@ export class Car {
         this.vx -= (1 + PHYS.wallRestitution) * vn * n.x;
         this.vy -= (1 + PHYS.wallRestitution) * vn * n.y;
         this.vx *= PHYS.wallScrub; this.vy *= PHYS.wallScrub;
+        if (impact > 25) this.events.push({ name: 'crash', x: hit.x, y: hit.y, strength: impact / 220 });
         if (impact > PHYS.wallDamageThreshold) {
           this.damage((impact - PHYS.wallDamageThreshold) * PHYS.wallDamagePerSpeed, null, time);
           fx.burst(hit.x, hit.y, 'spark', Math.min(6, 1 + (impact / 30) | 0));
@@ -204,7 +206,7 @@ export class Car {
     if (this.dead || !this.input.fire || this.fireCooldown > 0 || this.overheated) return null;
     this.fireCooldown = WEAPON.cooldown;
     this.heat += WEAPON.heatPerShot;
-    if (this.heat >= 1) { this.heat = 1; this.overheated = true; }
+    if (this.heat >= 1) { this.heat = 1; this.overheated = true; this.events.push({ name: 'overheat' }); }
     const a = this.angle + (Math.random() - 0.5) * 2 * WEAPON.spread;
     const f = this.fwd;
     const vf = Math.max(0, this.vx * f.x + this.vy * f.y);

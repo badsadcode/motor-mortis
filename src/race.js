@@ -28,6 +28,8 @@ export class Race {
     this.state = 'countdown'; // countdown -> racing -> finished
     this.finishOrder = [];
     this.events = [];         // messages for the HUD: {text, t}
+    this.sounds = [];         // sound events for audio.js: {name, x?, y?, strength?}
+    this._lastBeep = null;
     this._placeGrid();
   }
 
@@ -71,6 +73,12 @@ export class Race {
 
   message(text, dur = 2) { this.events.push({ text, t: dur }); }
 
+  /** Queue a sound. With x/y it's positional (quieter far from the camera); without, it's UI. */
+  sound(name, x, y, extra = {}) {
+    if (this.sounds.length > 200) this.sounds.shift();   // nobody is draining (tests, headless): don't grow forever
+    this.sounds.push({ name, x, y, ...extra });
+  }
+
   // ------------------------------------------------------------------ simulation
 
   step(dt) {
@@ -80,8 +88,10 @@ export class Race {
 
     if (this.state === 'countdown') {
       this.countdown -= dt;
+      const n = Math.ceil(this.countdown);
+      if (n !== this._lastBeep && n > 0) { this._lastBeep = n; this.sound('beep'); }
       for (const c of this.cars) c.input = { throttle: 0, brake: 0, steer: 0, handbrake: false, fire: false };
-      if (this.countdown <= 0) this.state = 'racing';
+      if (this.countdown <= 0) { this.state = 'racing'; this.sound('go'); }
       this.fx.update(dt);
       return;
     }
@@ -98,7 +108,12 @@ export class Race {
       }
       car.update(dt, this.track, this.fx, this.time);
       const b = car.tryFire();
-      if (b) { this.bullets.push(b); this.fx.muzzle(b.x, b.y); }
+      if (b) { this.bullets.push(b); this.fx.muzzle(b.x, b.y); this.sound('shoot', b.x, b.y); }
+      for (const e of car.events) {
+        if (e.name === 'overheat' && car !== this.player) continue;   // only hear your own gun overheat
+        this.sound(e.name, e.x ?? car.x, e.y ?? car.y, e);
+      }
+      car.events.length = 0;
     }
 
     this._collisions();
@@ -130,6 +145,10 @@ export class Race {
         if (b.protect > 0 && a.def) continue;
         const hit = collide(a, b, this.track);
         if (!hit) continue;
+        if (hit.impact > 25 && (a.def || b.def)) {
+          if (a.type || b.type) { if (hit.impact > 40) this.sound('thunk', hit.x, hit.y); }
+          else this.sound('crash', hit.x, hit.y, { strength: hit.impact / 220 });
+        }
         this._crashDamage(a, b, hit);
       }
     }
@@ -162,12 +181,13 @@ export class Race {
       const steps = 3;
       for (let s = 0; s < steps && alive; s++) {
         bl.x += bl.vx * dt / steps; bl.y += bl.vy * dt / steps;
-        if (this.track.isWall(bl.x, bl.y)) { this.fx.burst(bl.x, bl.y, 'spark', 1); alive = false; break; }
+        if (this.track.isWall(bl.x, bl.y)) { this.fx.burst(bl.x, bl.y, 'spark', 1); if (Math.random() < 0.3) this.sound('ricochet', bl.x, bl.y); alive = false; break; }
         for (const c of this.cars) {
           if (c === bl.owner || c.dead || !c.contains(bl.x, bl.y)) continue;
           c.damage(WEAPON.damage, bl.owner, this.time);
           c.vx += bl.vx * 0.01; c.vy += bl.vy * 0.01;
           this.fx.burst(bl.x, bl.y, 'spark', 2);
+          this.sound('hit', bl.x, bl.y);
           alive = false; break;
         }
         if (!alive) break;
@@ -192,11 +212,12 @@ export class Race {
       this.wrecks.push(wreck);
       if (this.wrecks.length > RACE.maxWrecks) this.wrecks.shift();
       this.fx.explosion(car.x, car.y);
+      this.sound('explosion', car.x, car.y);
 
       const killer = car.lastHitBy && this.time - car.lastHitTime < RACE.killCreditWindow ? car.lastHitBy : null;
       if (killer && killer !== car) killer.kills++;
-      if (killer === this.player) this.message(`WRECKED ${car.name.toUpperCase()}!`);
-      else if (car === this.player) this.message(killer ? `${killer.name} got you` : 'You wrecked yourself', 2.2);
+      if (killer === this.player) { this.message(`WRECKED ${car.name.toUpperCase()}!`); this.sound('kill'); }
+      else if (car === this.player) { this.message(killer ? `${killer.name} got you` : 'You wrecked yourself', 2.2); this.sound('wrecked'); }
 
       // Explosions shove and hurt anything nearby: chain reactions welcome.
       for (const o of [...this.cars, ...this.props]) {
@@ -265,12 +286,14 @@ export class Race {
         if (car === this.player) {
           this.state = 'finished';
           this.message(`FINISHED P${this.finishOrder.length}`, 4);
+          this.sound('finish');
         }
       } else if (car === this.player && !car.finished) {
         const lap = this.lapOf(car);
         if (lap > (car.shownLap || 1)) {
           car.shownLap = lap;
           this.message(lap === this.laps ? 'FINAL LAP' : `LAP ${lap}`, 1.6);
+          this.sound('lap');
         }
       }
     }

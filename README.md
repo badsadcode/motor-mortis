@@ -23,6 +23,7 @@ Then go to http://localhost:8000.
 | Shoot | J / Z / Left Ctrl | X / RB |
 | Reset onto the track | R | |
 | Pause | P / Esc | |
+| Sound on/off | M | |
 | Debug overlay (mask + racing line) | F3 or ` | |
 
 ## Code map
@@ -42,6 +43,7 @@ src/race.js           the race: laps, positions, bullets, deaths, wrecks, respaw
 src/fx.js             particles, explosions, skid marks
 src/render.js         camera, drawing, HUD
 src/input.js          keyboard + gamepad
+src/audio.js          all sound, synthesised live with Web Audio (no sound files)
 tools/build_track_data.py   generates data/tracks/<id>.json (racing line + props) from Sparky's masks
 ```
 

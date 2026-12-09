@@ -8,6 +8,7 @@ import { Car } from './car.js';
 import { Race } from './race.js';
 import { Renderer } from './render.js';
 import { readDriving, wasPressed, clearPressed } from './input.js';
+import { Sound } from './audio.js';
 
 const TRACK_ID = 'cemetery_circuit';
 const PLAYER_GRID_SLOT = 3;   // second row, so there's someone to ram straight away
@@ -21,7 +22,11 @@ const game = {
   sprites: null,
   renderer: null,
   resultsDelay: 0,
+  sound: new Sound(),
 };
+
+// Browsers only start audio after a user gesture.
+for (const ev of ['keydown', 'pointerdown']) addEventListener(ev, () => game.sound.unlock());
 window.MM = game;            // handy in the browser console (and for automated playtests)
 game.makeRace = id => makeRace(id);
 
@@ -94,11 +99,12 @@ function tick(dt) {
   const r = game.renderer;
   if (game.state === 'loading' || game.state === 'sim') return;
   if (wasPressed('F3', 'Backquote')) r.debug = !r.debug;
+  if (wasPressed('KeyM')) game.sound.toggleMute();
 
   if (game.state === 'title') {
-    if (wasPressed('ArrowLeft', 'KeyA')) game.selected = (game.selected + CARS.length - 1) % CARS.length;
-    if (wasPressed('ArrowRight', 'KeyD')) game.selected = (game.selected + 1) % CARS.length;
-    if (wasPressed('Enter', 'Space')) startRace();
+    if (wasPressed('ArrowLeft', 'KeyA')) { game.selected = (game.selected + CARS.length - 1) % CARS.length; game.sound.play('menu'); }
+    if (wasPressed('ArrowRight', 'KeyD')) { game.selected = (game.selected + 1) % CARS.length; game.sound.play('menu'); }
+    if (wasPressed('Enter', 'Space')) { game.sound.play('start'); startRace(); }
     game.titleRace.fx.update(dt);
     return;
   }
@@ -128,6 +134,12 @@ function tick(dt) {
 function draw(dt) {
   const r = game.renderer;
   if (game.state === 'loading' || game.state === 'sim') return;
+
+  // sound: continuous voices follow the player while racing; one-shots come from the race queue
+  const racing = game.state === 'race' ? game.race : null;
+  game.sound.update(dt, racing, null);
+  if (racing) game.sound.playEvents(racing.sounds, { x: r.camX + VIEW_W / 2, y: r.camY + VIEW_H / 2 });
+
   if (game.state === 'title') return drawTitle();
 
   r.drawWorld(game.race);
@@ -136,6 +148,7 @@ function draw(dt) {
     r.box(0, 0, VIEW_W, VIEW_H, 'rgba(11,10,16,0.6)');
     r.text('PAUSED', VIEW_W / 2, 100, { size: 20, align: 'center', colour: '#f8d381' });
     r.text('P: resume    Q: quit to title', VIEW_W / 2, 130, { size: 8, align: 'center' });
+    r.text(`M: sound ${game.sound.muted ? 'OFF' : 'ON'}`, VIEW_W / 2, 146, { size: 8, align: 'center', colour: '#aca9b5' });
   }
   if (game.race.state === 'finished' && game.resultsDelay > 1.5) r.drawResults(game.race);
 }
@@ -165,7 +178,7 @@ function drawTitle() {
   const sx = VIEW_W / 2 - 10;
   r.text(def.name, sx, 72, { size: 13, colour: '#f8d381' });
   r.text(`${def.cls}  ·  car ${game.selected + 1}/${CARS.length}`, sx, 89, { size: 7, colour: '#aca9b5' });
-  const max = { maxSpeed: 172, accel: 185, grip: 8.5, turn: 3.6, health: 190 };
+  const max = Object.fromEntries(['maxSpeed', 'accel', 'grip', 'turn', 'health'].map(k => [k, Math.max(...CARS.map(c => c[k]))]));
   [['SPEED', 'maxSpeed'], ['ACCEL', 'accel'], ['GRIP', 'grip'], ['TURN', 'turn'], ['ARMOUR', 'health']].forEach(([label, key], i) => {
     const y = 104 + i * 12;
     r.text(label, sx, y, { size: 7 });
@@ -177,7 +190,7 @@ function drawTitle() {
     '←/→ choose car    ENTER start    (click here first if keys do nothing)',
     '',
     'DRIVE  arrows / WASD     DRIFT  space',
-    'SHOOT  J / Z / ctrl      RESET  R      PAUSE  P',
+    `SHOOT  J / Z / ctrl   RESET  R   PAUSE  P   SOUND  M (${game.sound.muted ? 'off' : 'on'})`,
     'Wrecks stay on the track. Use that.',
   ];
   help.forEach((line, i) => r.text(line, VIEW_W / 2, 182 + i * 12, { size: 7, align: 'center', colour: i === 4 ? '#e78053' : '#e6dec9' }));
